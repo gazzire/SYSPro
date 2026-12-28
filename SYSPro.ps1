@@ -290,6 +290,13 @@ function Invoke-Ias {
             Write-Host ("  {0}:{1}  {2}  (Ollama)" -f $m.Directory.Name, $m.Name, (Format-Tamanho $tam))
         }
     }
+    foreach ($pasta in "$env:USERPROFILE\.lmstudio\models", "$env:USERPROFILE\.cache\lm-studio\models") {
+        if (-not (Test-Path $pasta)) { continue }
+        foreach ($m in Get-ChildItem $pasta -Recurse -File -Filter *.gguf) {
+            $achou++; $total += $m.Length
+            Write-Host ("  {0}  {1}  (LM Studio)" -f $m.BaseName, (Format-Tamanho $m.Length))
+        }
+    }
     if ($achou) { Write-Host "  Juntos: $(Format-Tamanho $total)" } else { Write-Host '  Nenhum encontrado.' }
     Write-Host "`nIsto só mostra. Nada foi apagado nem alterado."
     Write-Host 'IAs usadas direto no site, sem instalar, não aparecem aqui.'
