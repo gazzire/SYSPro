@@ -27,6 +27,9 @@ $Itens = @(
     New-Item-Limpeza 'Relatórios de erro e travamentos'   @("$L\CrashDumps", "$env:ProgramData\Microsoft\Windows\WER\ReportArchive", "$env:ProgramData\Microsoft\Windows\WER\ReportQueue", "$W\Minidump") $true 0
     New-Item-Limpeza 'Cache de programadores (pip e npm)' @("$L\pip\cache", "$L\npm-cache\_cacache") $false 0
     New-Item-Limpeza 'Cache do Firefox'                   @("$L\Mozilla\Firefox\Profiles\*\cache2") $true 0
+    New-Item-Limpeza 'Cache do Brave e do Opera'          @("$L\BraveSoftware\Brave-Browser\User Data\*\Cache", "$L\Opera Software\Opera Stable\Cache") $true 0
+    New-Item-Limpeza 'Cache do Discord e do VS Code'      @("$env:APPDATA\discord\Cache", "$env:APPDATA\discord\Code Cache", "$env:APPDATA\Code\Cache", "$env:APPDATA\Code\CachedData", "$env:APPDATA\Code\CachedExtensionVSIXs") $true 0
+    New-Item-Limpeza 'Cache de mídia da Adobe (Premiere refaz)' @("$env:APPDATA\Adobe\Common\Media Cache Files", "$env:APPDATA\Adobe\Common\Media Cache") $false 0
     New-Item-Limpeza 'Miniaturas e ícones (o Windows recria)' @("$L\Microsoft\Windows\Explorer") $true 0 '*cache_*.db'
     New-Item-Limpeza 'Cache de vídeo e jogos'             @("$L\D3DSCache", "$L\NVIDIA\DXCache", "$L\NVIDIA\GLCache", "$L\AMD\DxCache") $true 0
     New-Item-Limpeza 'Registros antigos do Windows'       @("$W\Logs\CBS", "$W\Logs\DISM") $true 30
@@ -106,8 +109,110 @@ $Reparos = [ordered]@{
     bateria     = 'Relatório da bateria'
 }
 
+$Extras = [ordered]@{
+    seguranca   = 'Verificar segurança'
+    relatorio   = 'Salvar relatório do PC'
+    pastas      = 'Pastas que mais ocupam'
+    duplicados  = 'Arquivos repetidos (só lista)'
+    programas   = 'Programas que mais ocupam'
+    inicio      = 'O que abre com o Windows'
+    novidades   = 'Ver programas desatualizados'
+    atualizar   = 'Atualizar todos os programas'
+    rede        = 'Testar a internet'
+    drivers_bkp = 'Guardar cópia dos drivers'
+    limpawin    = 'Limpeza do Windows (Windows.old)'
+    restaurar   = 'Voltar a um ponto de restauração'
+}
+
+function Write-Item($ok, $texto) {
+    if ($ok) { Write-Host "  [OK]       $texto" -ForegroundColor Green } else { Write-Host "  [ATENÇÃO]  $texto" -ForegroundColor Yellow }
+}
+# robocopy /L só lista (não copia nada) e é muito mais rápido que o PowerShell para somar pastas
+function Get-Soma($pasta) {
+    $linhas = @(robocopy.exe $pasta.TrimEnd('\') 'C:\_nada_' /L /S /XJ /BYTES /NFL /NDL /NJH /R:0 /W:0 /MT:16 | Where-Object { $_ -match ':\s+\d+(\s+\d+){4,}' })
+    if ($linhas.Count -ge 3 -and $linhas[2] -match ':\s+(\d+)') { [long]$Matches[1] } else { [long]0 }
+}
+
 function Invoke-Tarefa($nome) {
     switch ($nome) {
+        'seguranca' {
+            $d = Get-MpComputerStatus
+            if ($d) {
+                Write-Item $d.RealTimeProtectionEnabled 'Antivírus em tempo real'
+                Write-Item ($d.AntivirusSignatureAge -le 3) "Vacinas do antivírus com $($d.AntivirusSignatureAge) dia(s)"
+            } else { Write-Item $false 'Não consegui consultar o Defender' }
+            foreach ($p in Get-NetFirewallProfile) { Write-Item ("$($p.Enabled)" -eq 'True') "Firewall: $($p.Name)" }
+            $uac = (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
+            Write-Item ($uac -eq 1) 'Aviso de administrador (UAC)'
+            $rdp = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server').fDenyTSConnections
+            Write-Item ($rdp -eq 1) 'Área de trabalho remota desligada'
+            $smb = Get-SmbServerConfiguration
+            if ($smb) { Write-Item (-not $smb.EnableSMB1Protocol) 'Protocolo antigo SMB1 desligado' }
+            $eu = Get-LocalUser -Name $env:USERNAME
+            if ($eu) { Write-Item $eu.PasswordRequired $(if ($eu.PasswordRequired) { "A conta $($eu.Name) exige senha" } else { "A conta $($eu.Name) pode ficar sem senha" }) }
+            $ult = Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 1
+            Write-Item ($ult.InstalledOn -gt (Get-Date).AddDays(-45)) "Última atualização do Windows: $('{0:dd/MM/yyyy}' -f $ult.InstalledOn)"
+            if ([Environment]::OSVersion.Version.Build -lt 22000) { Write-Item $false 'Windows 10 saiu do suporte normal: confira as atualizações estendidas no Windows Update' }
+            $pend = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+            Write-Item (-not $pend) 'Sem reinício pendente'
+            $c = Get-PSDrive C
+            Write-Item ($c.Free / ($c.Free + $c.Used) -ge 0.1) "Espaço livre em C: $(Get-Livre)"
+            $hosts = @(Get-Content "$W\System32\drivers\etc\hosts" | Where-Object { $_.Trim() -and $_.Trim() -notmatch '^#' -and $_ -notmatch '\.ts\.net' })
+            Write-Item ($hosts.Count -eq 0) "Arquivo hosts com $($hosts.Count) linha(s) ativa(s)"
+            $hosts | Select-Object -First 10 | ForEach-Object { Write-Host "             $_" }
+        }
+        'relatorio' {
+            $arq = Join-Path (Split-Path $Eu) ("relatorio-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmm'))
+            Start-Transcript -Path $arq | Out-Null
+            Invoke-Tarefa 'diagnostico'; Invoke-Tarefa 'seguranca'
+            Stop-Transcript | Out-Null
+            Start-Process notepad.exe "`"$arq`""
+        }
+        'pastas' {
+            foreach ($raiz in 'C:\', $env:USERPROFILE) {
+                Write-Host "`nDentro de $raiz (pode demorar)" -ForegroundColor Cyan
+                Get-ChildItem $raiz -Directory -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+                    ForEach-Object { [pscustomobject]@{ Bytes = Get-Soma $_.FullName; Pasta = $_.FullName } } |
+                    Sort-Object Bytes -Descending | Select-Object -First 12 @{n='Tamanho';e={Format-Tamanho $_.Bytes}}, Pasta | Format-Table -AutoSize | Out-Host
+            }
+        }
+        'duplicados' {
+            Write-Host 'Comparando arquivos acima de 1 MB em Downloads, Documentos, Imagens, Vídeos e Área de Trabalho...'
+            # 0x1000 e 0x400000: arquivos que estão só na nuvem (ler faria baixar)
+            $todos = @("$env:USERPROFILE\Downloads") + @('MyDocuments', 'MyPictures', 'MyVideos', 'Desktop' | ForEach-Object { [Environment]::GetFolderPath($_) }) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique | ForEach-Object { Get-Arquivos ([Management.Automation.WildcardPattern]::Escape($_)) } |
+                Where-Object { $_.Length -gt 1MB -and -not ([int]$_.Attributes -band 0x401000) }
+            $grupos = $todos | Group-Object Length | Where-Object Count -gt 1 | ForEach-Object { $_.Group } |
+                Get-FileHash -LiteralPath { $_.FullName } | Group-Object Hash | Where-Object Count -gt 1
+            $sobra = [long]0
+            foreach ($g in $grupos) {
+                $tam = (Get-Item -LiteralPath $g.Group[0].Path -Force).Length
+                $sobra += $tam * ($g.Count - 1)
+                Write-Host "`n$($g.Count) cópias de $(Format-Tamanho $tam):" -ForegroundColor Cyan
+                $g.Group | ForEach-Object { Write-Host "  $($_.Path)" }
+            }
+            Write-Host "`nEspaço ocupado pelas cópias: $(Format-Tamanho $sobra). Nada foi apagado."
+        }
+        'programas' {
+            Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+                Where-Object { $_.DisplayName -and $_.EstimatedSize } | Sort-Object EstimatedSize -Descending |
+                Select-Object -First 25 @{n='Tamanho';e={Format-Tamanho ([long]$_.EstimatedSize * 1KB)}}, DisplayName | Format-Table -AutoSize | Out-Host
+            Write-Host 'Para remover: botão Desinstalar programas, na primeira aba.'
+        }
+        'inicio'    { Start-Process 'ms-settings:startupapps' }
+        'novidades' { if (Get-Command winget) { winget.exe upgrade } else { Write-Host 'Instale o "Instalador de Aplicativo" pela Microsoft Store.' } }
+        'atualizar' { if (Get-Command winget) { winget.exe upgrade --all } else { Write-Host 'Instale o "Instalador de Aplicativo" pela Microsoft Store.' } }
+        'rede' {
+            foreach ($alvo in '1.1.1.1', '8.8.8.8') { Write-Item (Test-Connection $alvo -Count 2 -Quiet) "Conexão com $alvo" }
+            Write-Item ([bool](Resolve-DnsName www.microsoft.com)) 'Tradução de nomes (DNS)'
+        }
+        'drivers_bkp' {
+            $destino = Join-Path (Split-Path $Eu) 'drivers-backup'
+            New-Item -ItemType Directory -Force $destino | Out-Null
+            DISM.exe /Online /Export-Driver "/Destination:$destino"
+            Write-Host "Cópia em $destino"
+        }
+        'limpawin'  { Start-Process cleanmgr.exe '/d C:' }
+        'restaurar' { Start-Process rstrui.exe }
         'ponto' {
             Enable-ComputerRestore -Drive 'C:\'
             Checkpoint-Computer -Description 'SYSPor' -RestorePointType MODIFY_SETTINGS
@@ -179,9 +284,10 @@ function Invoke-Tarefa($nome) {
 }
 
 if ($Tarefa) {
-    $host.UI.RawUI.WindowTitle = "SYSPor: $($Reparos[$Tarefa])"
-    $ErrorActionPreference = 'Continue'
-    Write-Host "`n== $($Reparos[$Tarefa]) ==`n" -ForegroundColor Cyan
+    $nomes = $Reparos + $Extras
+    $host.UI.RawUI.WindowTitle = "SYSPor: $($nomes[$Tarefa])"
+    if ($Reparos.Contains($Tarefa)) { $ErrorActionPreference = 'Continue' }
+    Write-Host "`n== $($nomes[$Tarefa]) ==`n" -ForegroundColor Cyan
     Write-Registro "Reparo iniciado: $Tarefa"
     Invoke-Tarefa $Tarefa
     Write-Host "`nTerminou. Pode fechar esta janela." -ForegroundColor Green
@@ -218,7 +324,8 @@ $abas = New-Object Windows.Forms.TabControl
 $abas.Dock = 'Fill'
 $aba1 = New-Object Windows.Forms.TabPage; $aba1.Text = 'Liberar espaço'
 $aba2 = New-Object Windows.Forms.TabPage; $aba2.Text = 'Reparar'
-$abas.TabPages.AddRange(@($aba1, $aba2))
+$aba3 = New-Object Windows.Forms.TabPage; $aba3.Text = 'Ferramentas'
+$abas.TabPages.AddRange(@($aba1, $aba2, $aba3))
 $janela.Controls.Add($abas)
 
 $status = New-Object Windows.Forms.Label
@@ -293,22 +400,25 @@ $bGrandes.Add_Click({
 
 $bApps.Add_Click({ Start-Process 'ms-settings:appsfeatures' })
 
-$n = 0
-foreach ($chave in $Reparos.Keys) {
-    $b = New-Botao $Reparos[$chave] (10 + 270 * ($n % 2)) (10 + 40 * [math]::Floor($n / 2)) 262
-    $b.Tag = $chave
-    $b.Add_Click({
-        $t = $this.Tag
-        if ($t -in 'completo', 'internet', 'update', 'impressora', 'icones', 'hibernar', 'winsxs') {
-            $msg = "$($this.Text)?`n`nIsso altera o Windows. Salve seus trabalhos abertos."
-            if ($t -eq 'internet') { $msg += "`nSe você usa IP fixo, anote-o antes." }
-            if ($t -in 'winsxs', 'completo') { $msg += "`nDepois não dá para remover atualizações antigas." }
-            if ((Show-Aviso $msg 'YesNo') -ne 'Yes') { return }
-        }
-        Start-Process "$PSHOME\powershell.exe" -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t"
-    })
-    $aba2.Controls.Add($b)
-    $n++
+$confirmar = 'completo', 'internet', 'update', 'impressora', 'icones', 'hibernar', 'winsxs', 'atualizar'
+foreach ($par in @(@($aba2, $Reparos), @($aba3, $Extras))) {
+    $n = 0
+    foreach ($chave in $par[1].Keys) {
+        $b = New-Botao $par[1][$chave] (10 + 270 * ($n % 2)) (10 + 40 * [math]::Floor($n / 2)) 262
+        $b.Tag = $chave
+        $b.Add_Click({
+            $t = $this.Tag
+            if ($t -in $confirmar) {
+                $msg = "$($this.Text)?`n`nIsso altera o computador. Salve seus trabalhos abertos."
+                if ($t -eq 'internet') { $msg += "`nSe você usa IP fixo, anote-o antes." }
+                if ($t -in 'winsxs', 'completo') { $msg += "`nDepois não dá para remover atualizações antigas." }
+                if ($t -eq 'atualizar') { $msg += "`nOs programas podem fechar durante a atualização." }
+                if ((Show-Aviso $msg 'YesNo') -ne 'Yes') { return }
+            }
+            Start-Process "$PSHOME\powershell.exe" -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t"
+        })
+        $par[0].Controls.Add($b)
+        $n++
+    }
 }
-
 [void]$janela.ShowDialog()
