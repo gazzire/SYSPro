@@ -245,7 +245,7 @@ function Invoke-RaioX {
     Write-Host "`n  Nada foi apagado nem alterado."
 }
 
-# só consulta: procura programas, comandos, extensões de IA (não abre nem muda nada)
+# só consulta: procura programas, comandos, extensões e modelos de IA (não abre nem muda nada)
 function Invoke-Ias {
     $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
     Write-Host "`nPROGRAMAS" -ForegroundColor Cyan
@@ -279,6 +279,18 @@ function Invoke-Ias {
     }
     if (-not $achou) { Write-Host '  Nenhuma encontrada.' }
 
+    Write-Host "`nMODELOS QUE RODAM NO SEU PC (ocupam disco)" -ForegroundColor Cyan
+    $achou = 0; $total = [long]0
+    $base = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$env:USERPROFILE\.ollama\models" }
+    if (Test-Path "$base\manifests") {
+        foreach ($m in Get-ChildItem "$base\manifests" -Recurse -File) {
+            try { $j = Get-Content $m.FullName -Raw | ConvertFrom-Json } catch { continue }
+            $tam = [long](@($j.layers) + @($j.config) | Measure-Object size -Sum).Sum
+            $achou++; $total += $tam
+            Write-Host ("  {0}:{1}  {2}  (Ollama)" -f $m.Directory.Name, $m.Name, (Format-Tamanho $tam))
+        }
+    }
+    if ($achou) { Write-Host "  Juntos: $(Format-Tamanho $total)" } else { Write-Host '  Nenhum encontrado.' }
     Write-Host "`nIsto só mostra. Nada foi apagado nem alterado."
     Write-Host 'IAs usadas direto no site, sem instalar, não aparecem aqui.'
 }
@@ -812,7 +824,7 @@ $explica = @{
     memoria = 'Pode pedir para reiniciar'; winsxs = 'Apaga sobras de atualizações'
     hibernar = 'Libera espaço. Dá para religar'; bateria = 'Saúde da bateria do notebook'
     raiox = 'Nota de saúde e o que fazer'; seguranca = 'Antivírus, firewall e atualizações'
-    ias = 'Programas de IA. Só mostra'
+    ias = 'Programas e modelos de IA. Só mostra'
     relatorio = 'Arquivo de texto para a assistência'; pastas = 'Onde o espaço está indo'
     duplicados = 'Mostra cópias. Não apaga'; programas = 'Os maiores instalados'
     inicio = 'Abre a lista do Windows'; novidades = 'Só mostra o que há de novo'
