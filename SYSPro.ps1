@@ -648,6 +648,9 @@ $bIr = New-Botao $inicio "Liberar espaço no disco`nVeja o que pode ser apagado"
 $bIr.Font = New-Object Drawing.Font('Segoe UI', 12)
 $bSeg = New-Botao $inicio "Verificar segurança`nAntivírus, firewall e atualizações" 28 406 600 72
 $bSeg.Font = New-Object Drawing.Font('Segoe UI', 12)
+$bIas = New-Botao $inicio "IAs instaladas no computador`nQuais são e quanto ocupam" 28 492 600 72
+$bIas.Font = New-Object Drawing.Font('Segoe UI', 12)
+$bIas.Add_Click({ Start-Tarefa 'ias' })
 $bRaioX.Add_Click({ Start-Tarefa 'raiox' })
 $bSeg.Add_Click({ Start-Tarefa 'seguranca' })
 $bIr.Add_Click({ Show-Pagina 'Liberar espaço'; if (-not $estado.analisado -and -not $estado.disco) { Invoke-Analise } })
