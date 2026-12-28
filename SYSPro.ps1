@@ -65,12 +65,17 @@ function Measure-Item($item) {
     $item.Bytes = [long](Get-Alvos $item | Measure-Object Length -Sum).Sum
 }
 
+# Apaga enquanto vai listando, direto pelo .NET (muito mais rápido que Remove-Item) e avisando o andamento.
 function Clear-Itens($item) {
-    $liberado = [long]0
-    foreach ($f in @(Get-Alvos $item)) {
-        $tam = $f.Length
-        Remove-Item -LiteralPath $f.FullName -Force
-        if (-not (Test-Path -LiteralPath $f.FullName)) { $liberado += $tam }
+    $liberado = [long]0; $apagados = 0
+    $aviso = [Diagnostics.Stopwatch]::StartNew()
+    Get-Alvos $item | ForEach-Object {
+        try {
+            $tam = $_.Length
+            if ($_.IsReadOnly) { $_.IsReadOnly = $false }
+            $_.Delete(); $liberado += $tam; $apagados++
+        } catch {}   # em uso ou sem permissão: fica onde está
+        if ($Saida -and $aviso.ElapsedMilliseconds -gt 500) { Send-Linha "D|$apagados|$liberado"; $aviso.Restart() }
     }
     Write-Registro ("Limpeza: {0} liberou {1}" -f $item.Nome, (Format-Tamanho $liberado))
     $liberado
@@ -618,13 +623,13 @@ Set-Principal $bLimpar $false
 $estado.disco = ''
 
 function Start-Disco($tipo, $argumentos) {
-    $estado.disco = $tipo; $estado.dLidas = 0; $estado.atual = ''; $estado.pastas = 0
+    $estado.disco = $tipo; $estado.dLidas = 0; $estado.apagados = 0; $estado.bytes = 0; $estado.atual = ''; $estado.pastas = 0
     $estado.achados = New-Object System.Collections.ArrayList
     $estado.dArq = Join-Path $env:TEMP ("syspro-{0}.txt" -f [guid]::NewGuid())
     $estado.dRelogio = [Diagnostics.Stopwatch]::StartNew()
     foreach ($b in $bAnalisar, $bLimpar, $bGrandes) { $b.Enabled = $false; Set-Principal $b $false }
     $progresso.Value = 0; $progresso.Visible = $true
-    $progresso.Style = if ($tipo -eq 'grandes') { 'Marquee' } else { 'Blocks' }
+    $progresso.Style = if ($tipo -eq 'medir') { 'Blocks' } else { 'Marquee' }
     Set-Faixa 'Começando... pode continuar usando o programa.'
     $estado.dProc = Start-Process "$PSHOME\powershell.exe" -NoNewWindow -PassThru -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Eu`" $argumentos -Saida `"$($estado.dArq)`""
     $motor.Start()
@@ -700,6 +705,7 @@ $motor.Add_Tick({
             'I' { $estado.atual = $Itens[[int]$p[1]].Nome; $estado.pos = [int]$p[1] + 1
                   Set-Tamanho ([int]$p[1]) $(if ($estado.disco -eq 'limpar') { 'limpando...' } else { 'calculando...' }) }
             'C' { $estado.pastas = [int]$p[1] }
+            'D' { $estado.apagados = [int]$p[1]; $estado.bytes = [long]$p[2] }
             'R' {
                 $n = [int]$p[1]; $Itens[$n].Bytes = [long]$p[2]
                 Set-Tamanho $n $(if ($Itens[$n].Bytes -lt 1MB) { 'nada' } else { Format-Tamanho $Itens[$n].Bytes })
@@ -720,10 +726,18 @@ $motor.Add_Tick({
         return
     }
     $oque = switch ($estado.disco) { 'medir' { "Analisando $($estado.pos) de $($Itens.Count): $($estado.atual)" } 'limpar' { "Limpando: $($estado.atual)" } default { 'Procurando arquivos grandes' } }
-    Set-Faixa "$oque  ($([int]$estado.dRelogio.Elapsed.TotalSeconds) s, $($estado.pastas) pastas vistas)"
+    $conta = if ($estado.disco -eq 'limpar') { "$($estado.apagados) arquivos apagados, $(Format-Tamanho $estado.bytes)" } else { "$($estado.pastas) pastas vistas" }
+    Set-Faixa "$oque  ($([int]$estado.dRelogio.Elapsed.TotalSeconds) s, $conta)"
 })
 
-$bAnalisar.Add_Click({ if ($estado.disco -eq 'medir') { Stop-Analise } else { Invoke-Analise } })
+function Stop-Limpeza {
+    if ((Show-Aviso "Parar a limpeza?`nO que já foi apagado não volta." 'YesNo') -ne 'Yes' -or $estado.disco -ne 'limpar') { return }
+    Stop-Analise
+    $estado.limpando = $false
+    Set-Faixa 'Limpeza parada. O que já foi apagado não volta.' 'alerta'
+    Update-Disco
+}
+$bAnalisar.Add_Click({ if ($estado.disco -eq 'medir') { Stop-Analise } elseif ($estado.disco -eq 'limpar') { Stop-Limpeza } else { Invoke-Analise } })
 
 $bLimpar.Add_Click({
     if ($estado.disco) { return }
@@ -738,6 +752,7 @@ $bLimpar.Add_Click({
     Set-Passo 3
     $progresso.Maximum = $Itens.Count
     Start-Disco 'limpar' "-Limpar $($marcados -join ',')"
+    $bAnalisar.Text = 'Parar limpeza'; $bAnalisar.Enabled = $true; Set-Principal $bAnalisar $false
 })
 
 $bGrandes.Add_Click({ if (-not $estado.disco) { Start-Disco 'grandes' '-Grandes' } })
@@ -828,7 +843,7 @@ $vigia.Add_Tick({
 
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
-    if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar.' | Out-Null }
+    if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
     elseif ($vigia.Enabled -and (Show-Aviso "Ainda estou fazendo: $($estado.nome).`nFechar mesmo assim? A tarefa continua por trás." 'YesNo') -ne 'Yes') { $_.Cancel = $true }
 })
 
