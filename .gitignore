@@ -1,2 +1,4 @@
 *.log
 bateria.html
+relatorio-*.txt
+drivers-backup/

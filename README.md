@@ -25,6 +25,10 @@ Analyze first, tick what you want, then clean: temporary files, Windows Update l
 
 Full diagnosis, full repair (restore point, CHKDSK, DISM, SFC), disk health, recent errors, devices with problems, network reset, Windows Update reset, print queue, audio, Microsoft Store, icons, clock, Defender quick scan, memory test, old component cleanup, hibernation and battery report.
 
+## Tools
+
+Security check, PC report, biggest folders and programs, duplicate files (list only), startup apps, outdated programs and update all (winget), internet test, driver backup, Windows cleanup and System Restore.
+
 ## Safety
 
 - Nothing is deleted without confirmation. **Deleted files cannot be recovered.**

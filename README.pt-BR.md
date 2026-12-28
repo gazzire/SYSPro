@@ -23,6 +23,10 @@ Primeiro analise, marque o que quiser e limpe: temporários, sobras do Windows U
 
 Diagnóstico completo, reparo completo (ponto de restauração, CHKDSK, DISM, SFC), saúde do disco, erros recentes, aparelhos com problema, internet, Windows Update, fila da impressora, som, Microsoft Store, ícones, relógio, busca rápida do Defender, teste de memória, versões antigas do Windows, hibernação e relatório da bateria.
 
+## Ferramentas
+
+Verificação de segurança, relatório do PC, pastas e programas que mais ocupam, arquivos repetidos (só lista), o que abre com o Windows, programas desatualizados e atualizar todos (winget), teste de internet, cópia dos drivers, limpeza do Windows e Restauração do Sistema.
+
 ## Segurança
 
 - Nada é apagado sem confirmação. **O que é apagado não volta.**
