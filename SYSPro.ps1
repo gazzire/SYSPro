@@ -245,6 +245,17 @@ function Invoke-RaioX {
     Write-Host "`n  Nada foi apagado nem alterado."
 }
 
+# pergunta a versão ao comando; se responder dentro do prazo, está funcionando
+function Test-Comando($caminho) {
+    $vazio = [IO.Path]::GetTempFileName(); $saida = [IO.Path]::GetTempFileName(); $erro = [IO.Path]::GetTempFileName()
+    try {
+        $p = Start-Process cmd.exe -ArgumentList "/c `"`"$caminho`" --version`"" -NoNewWindow -PassThru -RedirectStandardInput $vazio -RedirectStandardOutput $saida -RedirectStandardError $erro
+        $null = $p.Handle
+        if (-not $p.WaitForExit(20000)) { taskkill.exe /PID $p.Id /T /F | Out-Null; return $false }
+        return ($p.ExitCode -eq 0)
+    } finally { Remove-Item -LiteralPath $vazio, $saida, $erro -Force -ErrorAction SilentlyContinue }
+}
+
 # só consulta: procura programas, comandos, extensões e modelos de IA (não abre nem muda nada)
 function Invoke-Ias {
     $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
@@ -260,7 +271,13 @@ function Invoke-Ias {
     $comandos = [ordered]@{ claude = 'Claude Code'; codex = 'Codex (OpenAI)'; gemini = 'Gemini CLI'; ollama = 'Ollama'; aider = 'Aider'; opencode = 'OpenCode'; copilot = 'GitHub Copilot'; 'cursor-agent' = 'Cursor Agent'; lms = 'LM Studio' }
     $achou = 0
     foreach ($c in $comandos.Keys) {
-        if (Get-Command $c -CommandType Application, ExternalScript -ErrorAction SilentlyContinue) { $achou++; Write-Host ("  {0}  (comando: {1})" -f $comandos[$c], $c) }
+        $todos = @(Get-Command $c -CommandType Application, ExternalScript -ErrorAction SilentlyContinue)
+        if (-not $todos) { continue }
+        $achou++
+        $exe = $todos | Where-Object CommandType -eq 'Application' | Select-Object -First 1
+        if ($c -eq 'copilot' -or -not $exe) { Write-Host ("  {0}: instalado (não testei)  (comando: {1})" -f $comandos[$c], $c) }
+        elseif (Test-Comando $exe.Source) { Write-Item $true "$($comandos[$c]): funciona  (comando: $c)" }
+        else { Write-Item $false "$($comandos[$c]): não respondeu  (comando: $c)" }
     }
     if (-not $achou) { Write-Host '  Nenhum encontrado.' }
 
