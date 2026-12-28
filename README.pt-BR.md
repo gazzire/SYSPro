@@ -1,4 +1,4 @@
-# SYSPor
+# SYSPro
 
 [![Read in English](https://img.shields.io/badge/Read%20in-English-blue)](README.md)
 
@@ -7,12 +7,12 @@ Libera espaço e conserta o Windows em uma janela simples. É um único script P
 ## Como usar
 
 1. Baixe o repositório (Code > Download ZIP) e extraia.
-2. Dê dois cliques em `Abrir SYSPor.bat` e aceite o pedido de administrador.
+2. Dê dois cliques em `Abrir SYSPro.bat` e aceite o pedido de administrador.
 
 Para só medir o que dá para liberar, sem apagar nada:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\SYSPor.ps1 -SoAnalisar
+powershell -ExecutionPolicy Bypass -File .\SYSPro.ps1 -SoAnalisar
 ```
 
 ## Liberar espaço
