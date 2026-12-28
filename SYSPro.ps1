@@ -259,6 +259,15 @@ function Test-Comando($caminho) {
 # só consulta: procura programas, comandos, extensões e modelos de IA (não abre nem muda nada)
 function Invoke-Ias {
     $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
+    $so = Get-CimInstance Win32_OperatingSystem
+    $ramTotal = [long]$so.TotalVisibleMemorySize * 1KB; $ramLivre = [long]$so.FreePhysicalMemory * 1KB
+    $placa = (Get-CimInstance Win32_VideoController | ForEach-Object Name) -join ', '
+    $vram = [long]0
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $mb = @(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)[0]; if ($mb -match '^\s*\d+') { $vram = [long]$mb * 1MB } }
+    Write-Host "`nSEU COMPUTADOR" -ForegroundColor Cyan
+    Write-Host "  Memória: $(Format-Tamanho $ramTotal), livre agora $(Format-Tamanho $ramLivre)"
+    Write-Host "  Placa de vídeo: $placa"
+
     Write-Host "`nPROGRAMAS" -ForegroundColor Cyan
     $apps = @(Get-StartApps | Where-Object { $_.Name -match $nomes -and $_.Name -notmatch 'Uninstall|Desinstalar' } | Sort-Object Name)
     foreach ($a in $apps) {
