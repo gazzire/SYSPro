@@ -316,20 +316,31 @@ function Invoke-Ias {
 
     Write-Host "`nMODELOS QUE RODAM NO SEU PC (ocupam disco)" -ForegroundColor Cyan
     $achou = 0; $total = [long]0
+    # conta da memória: tamanho do modelo + folga. Não carrego o modelo, é uma estimativa
+    function Write-Modelo($nome, $tam, $onde) {
+        $precisa = [long]($tam * 1.2 + 0.5GB)
+        $bom = $false
+        if ($precisa -gt $ramTotal * 0.7) { $nota = 'NÃO USE: pesado demais, vai travar o PC' }
+        elseif ($vram -ge $precisa) { $nota = 'roda rápido na placa de vídeo'; $bom = $true }
+        elseif ($precisa -le 3GB) { $nota = 'roda, e deixa o PC só um pouco lento'; $bom = $true }
+        else { $nota = 'roda, mas DEIXA O PC LENTO' }
+        if ($precisa -gt $ramLivre) { $nota += ' (agora falta memória: feche programas antes)'; $bom = $false }
+        Write-Item $bom ("{0}  {1} no disco, usa uns {2} de memória: {3}  ({4})" -f $nome, (Format-Tamanho $tam), (Format-Tamanho $precisa), $nota, $onde)
+    }
     $base = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$env:USERPROFILE\.ollama\models" }
     if (Test-Path "$base\manifests") {
         foreach ($m in Get-ChildItem "$base\manifests" -Recurse -File) {
             try { $j = Get-Content $m.FullName -Raw | ConvertFrom-Json } catch { continue }
             $tam = [long](@($j.layers) + @($j.config) | Measure-Object size -Sum).Sum
             $achou++; $total += $tam
-            Write-Host ("  {0}:{1}  {2}  (Ollama)" -f $m.Directory.Name, $m.Name, (Format-Tamanho $tam))
+            Write-Modelo "$($m.Directory.Name):$($m.Name)" $tam 'Ollama'
         }
     }
     foreach ($pasta in "$env:USERPROFILE\.lmstudio\models", "$env:USERPROFILE\.cache\lm-studio\models") {
         if (-not (Test-Path $pasta)) { continue }
         foreach ($m in Get-ChildItem $pasta -Recurse -File -Filter *.gguf) {
             $achou++; $total += $m.Length
-            Write-Host ("  {0}  {1}  (LM Studio)" -f $m.BaseName, (Format-Tamanho $m.Length))
+            Write-Modelo $m.BaseName $m.Length 'LM Studio'
         }
     }
     if ($achou) { Write-Host "  Juntos: $(Format-Tamanho $total)" } else { Write-Host '  Nenhum encontrado.' }
