@@ -1,0 +1,36 @@
+# SYSPor
+
+[![Ler em Português](https://img.shields.io/badge/Ler%20em-Portugu%C3%AAs-green)](README.pt-BR.md)
+
+Free up disk space and repair Windows from one small window. A single PowerShell script that uses only the tools Windows already has: no installer, no third-party programs, nothing sent anywhere.
+
+The interface is in Brazilian Portuguese.
+
+## Use
+
+1. Download the repository (Code > Download ZIP) and extract it.
+2. Double-click `Abrir SYSPor.bat` and accept the administrator prompt.
+
+To only measure what could be freed, without deleting anything:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\SYSPor.ps1 -SoAnalisar
+```
+
+## Free up space
+
+Analyze first, tick what you want, then clean: temporary files, Windows Update leftovers, browser caches (Chrome, Edge, Firefox), thumbnails, graphics caches, error reports, old Windows logs, pip and npm caches and the Recycle Bin. It also lists files over 200 MB without deleting them.
+
+## Repair
+
+Full diagnosis, full repair (restore point, CHKDSK, DISM, SFC), disk health, recent errors, devices with problems, network reset, Windows Update reset, print queue, audio, Microsoft Store, icons, clock, Defender quick scan, memory test, old component cleanup, hibernation and battery report.
+
+## Safety
+
+- Nothing is deleted without confirmation. **Deleted files cannot be recovered.**
+- Folder shortcuts (junctions) are never followed.
+- Files in use are left alone.
+- Create a restore point before repairs.
+- Provided as is, without warranty (MIT).
+
+Windows 10 and 11.

@@ -1,0 +1,34 @@
+# SYSPor
+
+[![Read in English](https://img.shields.io/badge/Read%20in-English-blue)](README.md)
+
+Libera espaço e conserta o Windows em uma janela simples. É um único script PowerShell que usa só o que o Windows já tem: sem instalação, sem programas de terceiros, nada é enviado para fora.
+
+## Como usar
+
+1. Baixe o repositório (Code > Download ZIP) e extraia.
+2. Dê dois cliques em `Abrir SYSPor.bat` e aceite o pedido de administrador.
+
+Para só medir o que dá para liberar, sem apagar nada:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\SYSPor.ps1 -SoAnalisar
+```
+
+## Liberar espaço
+
+Primeiro analise, marque o que quiser e limpe: temporários, sobras do Windows Update, cache dos navegadores (Chrome, Edge, Firefox), miniaturas, cache de vídeo, relatórios de erro, registros antigos do Windows, cache do pip e npm e a Lixeira. Também lista arquivos acima de 200 MB sem apagar.
+
+## Reparar
+
+Diagnóstico completo, reparo completo (ponto de restauração, CHKDSK, DISM, SFC), saúde do disco, erros recentes, aparelhos com problema, internet, Windows Update, fila da impressora, som, Microsoft Store, ícones, relógio, busca rápida do Defender, teste de memória, versões antigas do Windows, hibernação e relatório da bateria.
+
+## Segurança
+
+- Nada é apagado sem confirmação. **O que é apagado não volta.**
+- Atalhos de pasta (junções) nunca são seguidos.
+- Arquivos em uso são deixados.
+- Crie um ponto de restauração antes dos reparos.
+- Fornecido como está, sem garantia (MIT).
+
+Windows 10 e 11.
