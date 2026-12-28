@@ -268,6 +268,15 @@ function Invoke-Ias {
     Write-Host "  Memória: $(Format-Tamanho $ramTotal), livre agora $(Format-Tamanho $ramLivre)"
     Write-Host "  Placa de vídeo: $placa"
 
+    Write-Host "`nIAs ABERTAS AGORA (memória que estão usando)" -ForegroundColor Cyan
+    $abertas = @(Get-Process | Where-Object ProcessName -match '^(claude|codex|ollama|ollama app|llama-server|antigravity|lm studio|cursor|windsurf|copilot|chatgpt|opencode|gemini)' |
+        Group-Object { ($_.ProcessName -replace ' app$', '').ToLower() })
+    foreach ($g in $abertas) {
+        $uso = [long]($g.Group | Measure-Object WorkingSet64 -Sum).Sum
+        Write-Item ($uso -lt 1.5GB) ("{0}: {1}{2}" -f $g.Name, (Format-Tamanho $uso), $(if ($uso -ge 1.5GB) { '  está pesando; feche se não estiver usando' } else { '  leve' }))
+    }
+    if (-not $abertas) { Write-Host '  Nenhuma.' }
+
     Write-Host "`nPROGRAMAS" -ForegroundColor Cyan
     $apps = @(Get-StartApps | Where-Object { $_.Name -match $nomes -and $_.Name -notmatch 'Uninstall|Desinstalar' } | Sort-Object Name)
     foreach ($a in $apps) {
