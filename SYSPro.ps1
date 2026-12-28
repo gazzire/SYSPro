@@ -245,7 +245,7 @@ function Invoke-RaioX {
     Write-Host "`n  Nada foi apagado nem alterado."
 }
 
-# só consulta: procura programas, comandos de IA (não abre nem muda nada)
+# só consulta: procura programas, comandos, extensões de IA (não abre nem muda nada)
 function Invoke-Ias {
     $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
     Write-Host "`nPROGRAMAS" -ForegroundColor Cyan
@@ -263,6 +263,21 @@ function Invoke-Ias {
         if (Get-Command $c -CommandType Application, ExternalScript -ErrorAction SilentlyContinue) { $achou++; Write-Host ("  {0}  (comando: {1})" -f $comandos[$c], $c) }
     }
     if (-not $achou) { Write-Host '  Nenhum encontrado.' }
+
+    Write-Host "`nDENTRO DO EDITOR DE CÓDIGO" -ForegroundColor Cyan
+    $achou = 0
+    foreach ($editor in @{ n = 'VS Code'; p = '.vscode' }, @{ n = 'Cursor'; p = '.cursor' }, @{ n = 'Antigravity'; p = '.antigravity' }) {
+        $pasta = Join-Path $env:USERPROFILE "$($editor.p)\extensions"
+        if (-not (Test-Path $pasta)) { continue }
+        $ext = Get-ChildItem $pasta -Directory | Where-Object Name -match 'continue\.|claude|copilot|codeium|windsurf|tabnine|chatgpt|openai|gemini|cline|cody' |
+            ForEach-Object { $_.Name -replace '-\d+\.\d+.*$', '' } | Sort-Object -Unique
+        foreach ($e in $ext) {
+            $achou++
+            $bonito = switch -Regex ($e) { 'claude-dev' { 'Cline' } 'claude-code' { 'Claude Code' } '^continue\.' { 'Continue' } 'copilot-chat' { 'Copilot Chat' } 'copilot' { 'GitHub Copilot' } default { $e } }
+            Write-Host "  $bonito  (no $($editor.n))"
+        }
+    }
+    if (-not $achou) { Write-Host '  Nenhuma encontrada.' }
 
     Write-Host "`nIsto só mostra. Nada foi apagado nem alterado."
     Write-Host 'IAs usadas direto no site, sem instalar, não aparecem aqui.'
