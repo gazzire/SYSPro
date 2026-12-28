@@ -1,5 +1,5 @@
 ﻿# SYSPro: libera espaço e repara o Windows. Código aberto, sem programas externos.
-param([string]$Tarefa = '', [switch]$SoAnalisar)
+param([string]$Tarefa = '', [switch]$SoAnalisar, [switch]$Elevado, [string]$Saida = '', [switch]$Medir, [string]$Limpar = '', [switch]$Grandes)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $Eu = $MyInvocation.MyCommand.Path
@@ -34,20 +34,22 @@ $Itens = @(
     New-Item-Limpeza 'Cache de vídeo e jogos'             @("$L\D3DSCache", "$L\NVIDIA\DXCache", "$L\NVIDIA\GLCache", "$L\AMD\DxCache") $true 0
     New-Item-Limpeza 'Registros antigos do Windows'       @("$W\Logs\CBS", "$W\Logs\DISM") $true 30
     New-Item-Limpeza 'Cópias deixadas pelo conserto do Windows Update' @("$W\SoftwareDistribution.bak-*", "$W\System32\catroot2.bak-*") $false 0
-    New-Item-Limpeza 'Lixeira do disco C:'                @("C:\`$Recycle.Bin\$sid") $false 0
+    New-Item-Limpeza 'Lixeira do Windows'                @("C:\`$Recycle.Bin\$sid") $false 0
 )
 
 # Lista os arquivos sem entrar em atalhos de pasta (junções), para nunca apagar fora do lugar.
 function Get-Arquivos($raiz) {
+    $atalho = [IO.FileAttributes]::ReparsePoint
     $pilha = New-Object System.Collections.Stack
-    $inicio = Get-Item -Path $raiz -Force
-    foreach ($i in $inicio) {
-        if ($i.PSIsContainer -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $pilha.Push($i.FullName) }
+    foreach ($i in Get-Item -Path $raiz -Force) {
+        if ($i.PSIsContainer -and -not ($i.Attributes -band $atalho)) { $pilha.Push($i) }
     }
     while ($pilha.Count) {
-        foreach ($f in Get-ChildItem -LiteralPath $pilha.Pop() -Force) {
-            if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-            if ($f.PSIsContainer) { $pilha.Push($f.FullName) } else { $f }
+        if ($pulso) { & $pulso }
+        try { $filhos = $pilha.Pop().GetFileSystemInfos() } catch { continue }
+        foreach ($f in $filhos) {
+            if ($f.Attributes -band $atalho) { continue }
+            if ($f -is [IO.DirectoryInfo]) { $pilha.Push($f) } else { $f }
         }
     }
 }
@@ -55,7 +57,7 @@ function Get-Arquivos($raiz) {
 function Get-Alvos($item) {
     $limite = (Get-Date).AddDays(-$item.Dias)
     foreach ($p in $item.Pastas) {
-        Get-Arquivos $p | Where-Object { $_.Name -like $item.Filtro -and ($item.Dias -eq 0 -or $_.LastWriteTime -lt $limite) }
+        Get-Arquivos $p | Where-Object { $_.FullName -notlike "$L\Temp\claude\*" -and $_.Name -like $item.Filtro -and ($item.Dias -eq 0 -or $_.LastWriteTime -lt $limite) }
     }
 }
 
@@ -85,6 +87,31 @@ if ($SoAnalisar) {
     return
 }
 
+# ---------------- trabalho por trás: a janela continua livre ----------------
+if ($Medir -or $Limpar -or $Grandes) {
+    $utf8 = New-Object Text.UTF8Encoding $false
+    function Send-Linha($x) { [IO.File]::AppendAllText($Saida, "$x`r`n", $utf8) }
+    $conta = @{ pastas = 0; marca = [Diagnostics.Stopwatch]::StartNew() }
+    $pulso = { $conta.pastas++; if ($conta.marca.ElapsedMilliseconds -gt 500) { Send-Linha "C|$($conta.pastas)"; $conta.marca.Restart() } }
+    if ($Medir) {
+        for ($n = 0; $n -lt $Itens.Count; $n++) {
+            Send-Linha "I|$n"; Measure-Item $Itens[$n]; Send-Linha "R|$n|$($Itens[$n].Bytes)"
+        }
+        Send-Linha 'FIM|0'
+    }
+    if ($Limpar) {
+        $total = [long]0
+        foreach ($n in $Limpar -split ',') { Send-Linha "I|$n"; $total += Clear-Itens $Itens[[int]$n] }
+        Send-Linha "FIM|$total"
+    }
+    if ($Grandes) {
+        Get-Arquivos $env:USERPROFILE | Where-Object Length -gt 200MB | Sort-Object Length -Descending |
+            Select-Object -First 100 | ForEach-Object { Send-Linha "G|$($_.Length)|$($_.FullName)" }
+        Send-Linha 'FIM|0'
+    }
+    return
+}
+
 # ---------------- reparos (rodam em uma janela própria) ----------------
 $Reparos = [ordered]@{
     diagnostico = 'Diagnóstico completo (só olha)'
@@ -110,6 +137,7 @@ $Reparos = [ordered]@{
 }
 
 $Extras = [ordered]@{
+    raiox       = 'RAIO-X DO PC (só olha)'
     seguranca   = 'Verificar segurança'
     relatorio   = 'Salvar relatório do PC'
     pastas      = 'Pastas que mais ocupam'
@@ -133,8 +161,87 @@ function Get-Soma($pasta) {
     if ($linhas.Count -ge 3 -and $linhas[2] -match ':\s+(\d+)') { [long]$Matches[1] } else { [long]0 }
 }
 
+function Get-Eventos($filtro, $max = 50) { @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $max) }
+
+# Análise completa que só consulta: não apaga, não altera e não reinicia nada.
+function Invoke-RaioX {
+    $dicas = New-Object System.Collections.ArrayList
+    $nota = @{ v = 100 }
+    function Test-Ponto($ok, $texto, $peso, $dica) {
+        Write-Item $ok $texto
+        if (-not $ok) { $nota.v -= $peso; if ($dica) { [void]$dicas.Add($dica) } }
+    }
+    function Write-Titulo($x) { Write-Host "`n$x" -ForegroundColor Cyan }
+    $mes = (Get-Date).AddDays(-30)
+
+    Write-Titulo 'ESPAÇO'
+    $c = Get-PSDrive C
+    $pct = $c.Free / ($c.Free + $c.Used)
+    Test-Ponto ($pct -ge 0.1) ("Disco C: livre {0} ({1:P0})" -f (Get-Livre), $pct) 25 'Libere o disco C: na aba Liberar espaço.'
+    $outros = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -ne 'C' -and $_.Free -gt 20GB }
+    foreach ($d in $outros) { Write-Host "             Disco $($d.Name): livre $(Format-Tamanho $d.Free)" }
+    $pesos = [ordered]@{ 'Lixeira' = 'C:\$Recycle.Bin'; 'Temporários' = "$L\Temp"; 'Modelos do Ollama' = "$env:USERPROFILE\.ollama"; 'Downloads' = "$env:USERPROFILE\Downloads" }
+    foreach ($k in $pesos.Keys) {
+        if (Test-Path -LiteralPath $pesos[$k]) {
+            $b = Get-Soma $pesos[$k]
+            if ($b -gt 500MB) { Write-Host "             $($k): $(Format-Tamanho $b)" }
+            if ($b -gt 5GB -and $pct -lt 0.1) { [void]$dicas.Add("$($k): $(Format-Tamanho $b) ocupados. Confira o que pode sair.") }
+        }
+    }
+
+    Write-Titulo 'MEMÓRIA'
+    $so = Get-CimInstance Win32_OperatingSystem
+    $livre = $so.FreePhysicalMemory / $so.TotalVisibleMemorySize
+    Test-Ponto ($livre -ge 0.2) ("Memória livre: {0:N1} de {1:N1} GB" -f ($so.FreePhysicalMemory / 1MB), ($so.TotalVisibleMemorySize / 1MB)) 10 'Feche programas que não está usando.'
+    Get-Process | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{ Nome = $_.Name; Bytes = ($_.Group | Measure-Object WorkingSet64 -Sum).Sum } } |
+        Sort-Object Bytes -Descending | Select-Object -First 5 | ForEach-Object { Write-Host "             $($_.Nome): $(Format-Tamanho $_.Bytes)" }
+    $dias = ((Get-Date) - $so.LastBootUpTime).Days
+    Test-Ponto ($dias -lt 7) "Ligado há $dias dia(s)" 3 'Reinicie o computador quando puder.'
+
+    Write-Titulo 'DESLIGAMENTOS E TRAVAMENTOS (30 dias)'
+    $quedas = Get-Eventos @{ LogName = 'System'; Id = 6008; StartTime = $mes }
+    Test-Ponto ($quedas.Count -eq 0) "Desligamentos inesperados: $($quedas.Count)" 15 'Desligamentos inesperados: veja tomada, fonte, bateria e aquecimento. Tenha cópia dos arquivos importantes.'
+    $quedas | Select-Object -First 5 | ForEach-Object { Write-Host "             percebido em $($_.TimeCreated.ToString('dd/MM HH:mm'))" }
+    $azuis = Get-Eventos @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001; StartTime = $mes }
+    Test-Ponto ($azuis.Count -eq 0) "Telas azuis registradas: $($azuis.Count)" 20 'Houve tela azul: atualize os drivers e teste a memória.'
+    $azuis | Select-Object -First 3 | ForEach-Object { Write-Host "             $($_.TimeCreated.ToString('dd/MM HH:mm')) código $($_.Properties[0].Value)" }
+    $video = Get-Eventos @{ LogName = 'System'; ProviderName = 'Display'; Id = 4101; StartTime = $mes }
+    Test-Ponto ($video.Count -eq 0) "Falhas do driver de vídeo: $($video.Count)" 10 'A placa de vídeo falhou: atualize o driver.'
+    $apps = Get-Eventos @{ LogName = 'Application'; ProviderName = 'Application Error', 'Application Hang'; StartTime = $mes } 200
+    Test-Ponto ($apps.Count -lt 10) "Programas que travaram: $($apps.Count) vez(es)" 5 'Atualize os programas que mais travam.'
+    $apps | ForEach-Object { $_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 4 |
+        ForEach-Object { Write-Host "             $($_.Count)x $($_.Name)" }
+
+    Write-Titulo 'PEÇAS'
+    foreach ($d in Get-PhysicalDisk) {
+        Test-Ponto ($d.HealthStatus -eq 'Healthy') "$($d.FriendlyName): $($d.HealthStatus)" 30 "Faça cópia dos arquivos já: o disco $($d.FriendlyName) avisa falha."
+        $s = $d | Get-StorageReliabilityCounter
+        if ($s.Temperature) { Test-Ponto ($s.Temperature -lt 60) "Temperatura do disco: $($s.Temperature) °C" 5 'Disco quente: limpe a ventilação.' }
+        if ($s.Wear) { Test-Ponto ($s.Wear -lt 80) "Desgaste do disco: $($s.Wear)%" 10 'Disco muito gasto: planeje a troca.' }
+    }
+    $erros = Get-Eventos @{ LogName = 'System'; ProviderName = 'disk', 'Ntfs', 'Microsoft-Windows-Ntfs'; Level = 1, 2; StartTime = $mes }
+    Test-Ponto ($erros.Count -eq 0) "Erros de leitura ou gravação: $($erros.Count)" 15 'Há erros de disco: use Verificar erros no disco C:.'
+    $tpm = Get-Eventos @{ LogName = 'System'; ProviderName = 'TPM', 'Microsoft-Windows-TPM-WMI'; Level = 1, 2; StartTime = $mes }
+    Test-Ponto ($tpm.Count -eq 0) "Erros do chip de segurança (TPM): $($tpm.Count)" 5 'Erro no TPM: atualize a BIOS pelo site do fabricante ou leve à assistência.'
+    $ruins = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0')
+    Test-Ponto ($ruins.Count -eq 0) "Aparelhos com problema: $($ruins.Count)" 8 'Veja o botão Ver aparelhos com problema.'
+    $ruins | Select-Object -First 4 | ForEach-Object { Write-Host "             $($_.Name)" }
+
+    Write-Titulo 'SEGURANÇA'
+    Invoke-Tarefa 'seguranca'
+
+    Write-Titulo 'RESULTADO'
+    Write-Host "  Nota de saúde: $([math]::Max(0, $nota.v)) de 100" -ForegroundColor White
+    if ($dicas.Count) {
+        Write-Host '  O que fazer, em ordem:'
+        $n = 1; foreach ($x in $dicas) { Write-Host "   $n. $x"; $n++ }
+    } else { Write-Host '  Nada urgente.' }
+    Write-Host "`n  Nada foi apagado nem alterado."
+}
+
 function Invoke-Tarefa($nome) {
     switch ($nome) {
+        'raiox' { Invoke-RaioX }
         'seguranca' {
             $d = Get-MpComputerStatus
             if ($d) {
@@ -163,9 +270,7 @@ function Invoke-Tarefa($nome) {
         }
         'relatorio' {
             $arq = Join-Path (Split-Path $Eu) ("relatorio-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmm'))
-            Start-Transcript -Path $arq | Out-Null
-            Invoke-Tarefa 'diagnostico'; Invoke-Tarefa 'seguranca'
-            Stop-Transcript | Out-Null
+            $(Invoke-Tarefa 'diagnostico'; Invoke-Tarefa 'seguranca') *>&1 | Out-String -Stream -Width 100 | Set-Content -LiteralPath $arq -Encoding UTF8
             Start-Process notepad.exe "`"$arq`""
         }
         'pastas' {
@@ -173,7 +278,7 @@ function Invoke-Tarefa($nome) {
                 Write-Host "`nDentro de $raiz (pode demorar)" -ForegroundColor Cyan
                 Get-ChildItem $raiz -Directory -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
                     ForEach-Object { [pscustomobject]@{ Bytes = Get-Soma $_.FullName; Pasta = $_.FullName } } |
-                    Sort-Object Bytes -Descending | Select-Object -First 12 @{n='Tamanho';e={Format-Tamanho $_.Bytes}}, Pasta | Format-Table -AutoSize | Out-Host
+                    Sort-Object Bytes -Descending | Select-Object -First 12 @{n='Tamanho';e={Format-Tamanho $_.Bytes}}, Pasta | Format-Table -AutoSize | Out-String -Width 100
             }
         }
         'duplicados' {
@@ -195,7 +300,7 @@ function Invoke-Tarefa($nome) {
         'programas' {
             Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
                 Where-Object { $_.DisplayName -and $_.EstimatedSize } | Sort-Object EstimatedSize -Descending |
-                Select-Object -First 25 @{n='Tamanho';e={Format-Tamanho ([long]$_.EstimatedSize * 1KB)}}, DisplayName | Format-Table -AutoSize | Out-Host
+                Select-Object -First 25 @{n='Tamanho';e={Format-Tamanho ([long]$_.EstimatedSize * 1KB)}}, DisplayName | Format-Table -AutoSize | Out-String -Width 100
             Write-Host 'Para remover: botão Desinstalar programas, na primeira aba.'
         }
         'inicio'    { Start-Process 'ms-settings:startupapps' }
@@ -216,19 +321,19 @@ function Invoke-Tarefa($nome) {
         'ponto' {
             Enable-ComputerRestore -Drive 'C:\'
             Checkpoint-Computer -Description 'SYSPro' -RestorePointType MODIFY_SETTINGS
-            Get-ComputerRestorePoint | Select-Object -Last 3 SequenceNumber, Description | Format-Table | Out-Host
+            Get-ComputerRestorePoint | Select-Object -Last 3 SequenceNumber, Description | Format-Table | Out-String -Width 100
             Write-Host 'O Windows só permite um ponto novo a cada 24 horas.'
         }
         'arquivos' { DISM.exe /Online /Cleanup-Image /RestoreHealth; sfc.exe /scannow }
         'disco'    { chkdsk.exe C: /scan }
-        'saude'    { Get-PhysicalDisk | Format-Table FriendlyName, MediaType, HealthStatus, OperationalStatus -AutoSize | Out-Host }
+        'saude'    { Get-PhysicalDisk | Format-Table FriendlyName, MediaType, HealthStatus, OperationalStatus -AutoSize | Out-String -Width 100 }
         'erros' {
             Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -MaxEvents 30 |
-                Format-Table TimeCreated, ProviderName, Id, @{n='O que houve';e={"$($_.Message)".Split("`n")[0]}} -Wrap | Out-Host
+                Format-Table TimeCreated, ProviderName, Id, @{n='O que houve';e={"$($_.Message)".Split("`n")[0]}} -Wrap | Out-String -Width 100
         }
         'drivers' {
             $ruins = Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0'
-            if ($ruins) { $ruins | Format-Table Name, ConfigManagerErrorCode -AutoSize | Out-Host } else { Write-Host 'Nenhum aparelho com problema.' }
+            if ($ruins) { $ruins | Format-Table Name, ConfigManagerErrorCode -AutoSize | Out-String -Width 100 } else { Write-Host 'Nenhum aparelho com problema.' }
         }
         'diagnostico' {
             $so = Get-CimInstance Win32_OperatingSystem
@@ -237,7 +342,7 @@ function Invoke-Tarefa($nome) {
             Write-Host "Livre em C: $(Get-Livre)"
             foreach ($p in 'saude', 'drivers', 'erros') { Write-Host "`n-- $($Reparos[$p])" -ForegroundColor Cyan; Invoke-Tarefa $p }
             Write-Host "`n-- Programas que abrem junto com o Windows" -ForegroundColor Cyan
-            Get-CimInstance Win32_StartupCommand | Format-Table Name, Location -AutoSize | Out-Host
+            Get-CimInstance Win32_StartupCommand | Format-Table Name, Location -AutoSize | Out-String -Width 100
             DISM.exe /Online /Cleanup-Image /CheckHealth
         }
         'completo' {
@@ -267,7 +372,7 @@ function Invoke-Tarefa($nome) {
             Start-Service spooler
             Write-Host 'Fila de impressão limpa.'
         }
-        'som'    { Restart-Service AudioEndpointBuilder -Force; Start-Service Audiosrv; Get-Service Audiosrv | Out-Host }
+        'som'    { Restart-Service AudioEndpointBuilder -Force; Start-Service Audiosrv; Get-Service Audiosrv | Out-String -Width 100 }
         'loja'   { Start-Process wsreset.exe -Wait; Write-Host 'Store reiniciada.' }
         'icones' {
             Stop-Process -Name explorer -Force
@@ -275,7 +380,7 @@ function Invoke-Tarefa($nome) {
             if (-not (Get-Process explorer)) { Start-Process explorer.exe }
         }
         'hora'     { Start-Service w32time; w32tm.exe /resync }
-        'virus'    { Update-MpSignature; Start-MpScan -ScanType QuickScan; Get-MpThreatDetection | Format-Table InitialDetectionTime, Resources -Wrap | Out-Host; Write-Host 'Busca rápida concluída.' }
+        'virus'    { Update-MpSignature; Start-MpScan -ScanType QuickScan; Get-MpThreatDetection | Format-Table InitialDetectionTime, Resources -Wrap | Out-String -Width 100; Write-Host 'Busca rápida concluída.' }
         'memoria'  { mdsched.exe }
         'winsxs'   { DISM.exe /Online /Cleanup-Image /StartComponentCleanup }
         'hibernar' { powercfg.exe /h off; Write-Host 'Para voltar: powercfg /h on' }
@@ -289,123 +394,389 @@ if ($Tarefa) {
     if ($Reparos.Contains($Tarefa)) { $ErrorActionPreference = 'Continue' }
     Write-Host "`n== $($nomes[$Tarefa]) ==`n" -ForegroundColor Cyan
     Write-Registro "Reparo iniciado: $Tarefa"
+    if ($Saida) {
+        $utf8 = New-Object Text.UTF8Encoding $false
+        Invoke-Tarefa $Tarefa *>&1 | Out-String -Stream -Width 100 | ForEach-Object {
+            [IO.File]::AppendAllText($Saida, (($_ -replace "`0", '') + "`r`n"), $utf8)
+        }
+        Write-Registro "Concluído: $Tarefa"
+        return
+    }
     Invoke-Tarefa $Tarefa
     Write-Host "`nTerminou. Pode fechar esta janela." -ForegroundColor Green
     return
 }
 
 # ---------------- janela ----------------
-$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin -and $Elevado) {
+    # trava: nunca reabre duas vezes
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][Windows.Forms.MessageBox]::Show('Não consegui permissão de administrador. O SYSPro vai fechar.', 'SYSPro')
+    return
+}
 if (-not $admin) {
-    Start-Process "$PSHOME\powershell.exe" -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$Eu`""
+    Start-Process "$PSHOME\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Eu`" -Elevado"
     return
 }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# texto nítido em telas com zoom do Windows
+Add-Type -Namespace SysPro -Name Tela -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+[void][SysPro.Tela]::SetProcessDPIAware()
 [Windows.Forms.Application]::EnableVisualStyles()
 
-function New-Botao($texto, $x, $y, $larg) {
+function New-Cor($hex) { [Drawing.ColorTranslator]::FromHtml($hex) }
+$cFundo = New-Cor '#F4F6FA'; $cMenu = New-Cor '#1F2A44'; $cDestaque = New-Cor '#2563EB'; $cTexto = New-Cor '#1F2937'; $cSuave = New-Cor '#4B5563'
+
+function New-Texto($pai, $texto, $x, $y, $larg, $alt, $tam = 10, $cor = $cTexto, $estilo = 'Regular') {
+    $l = New-Object Windows.Forms.Label
+    $l.Text = $texto; $l.SetBounds($x, $y, $larg, $alt); $l.ForeColor = $cor
+    $l.Font = New-Object Drawing.Font('Segoe UI', $tam, [Drawing.FontStyle]$estilo)
+    $pai.Controls.Add($l); $l
+}
+function New-Botao($pai, $texto, $x, $y, $larg, $alt = 42, $principal = $false) {
     $b = New-Object Windows.Forms.Button
-    $b.Text = $texto; $b.SetBounds($x, $y, $larg, 36); $b
+    $b.Text = $texto; $b.SetBounds($x, $y, $larg, $alt); $b.FlatStyle = 'Flat'; $b.Cursor = 'Hand'
+    if ($principal) { $b.BackColor = $cDestaque; $b.ForeColor = 'White'; $b.FlatAppearance.BorderSize = 0 }
+    else { $b.BackColor = 'White'; $b.ForeColor = $cTexto; $b.FlatAppearance.BorderColor = New-Cor '#D1D5DB' }
+    $pai.Controls.Add($b); $b
 }
 function Show-Aviso($texto, $botoes = 'OK') {
     [Windows.Forms.MessageBox]::Show($texto, 'SYSPro', $botoes)
 }
+$estado = @{ ocupado = $false; limpando = $false; analisado = $false; proc = $null; arq = ''; lidas = 0; nome = ''; voltar = 'Início'; relogio = $null }
+
+# Roda a tarefa sem janela separada e mostra a resposta na tela Resultado
+function Start-Tarefa($t) {
+    $nome = ($Reparos + $Extras)[$t]
+    if ($t -eq 'atualizar') {
+        # o atualizador pode fazer perguntas: precisa de janela própria
+        Start-Process "$PSHOME\powershell.exe" -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t"
+        Show-Aviso 'Abri uma janela azul para as atualizações. Acompanhe por lá.' | Out-Null
+        return
+    }
+    if ($estado.ocupado) { Show-Aviso "Ainda estou fazendo: $($estado.nome).`nEspere terminar." | Out-Null; return }
+    $estado.ocupado = $true; $estado.nome = $nome; $estado.lidas = 0
+    $estado.arq = Join-Path $env:TEMP ("syspro-{0}.txt" -f [guid]::NewGuid())
+    $estado.relogio = [Diagnostics.Stopwatch]::StartNew()
+    $atual = $paginas.Keys | Where-Object { $paginas[$_].Visible -and $_ -ne 'Resultado' } | Select-Object -First 1
+    if ($atual) { $estado.voltar = $atual }
+    $resTitulo.Text = $nome
+    $resSaida.Clear()
+    $resEstado.Text = 'Trabalhando...'; $resEstado.BackColor = New-Cor '#DBEAFE'; $resEstado.ForeColor = New-Cor '#1E40AF'
+    $resBarra.Visible = $true
+    $bVoltar.Text = 'Voltar (continua trabalhando)'
+    $estado.proc = Start-Process "$PSHOME\powershell.exe" -NoNewWindow -PassThru -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t -Saida `"$($estado.arq)`""
+    Show-Pagina 'Resultado'
+    $vigia.Start()
+}
+
+function Add-Saida {
+    try { $linhas = @([IO.File]::ReadAllLines($estado.arq)) } catch { return }
+    for ($i = $estado.lidas; $i -lt $linhas.Count; $i++) {
+        $l = $linhas[$i]
+        $resSaida.SelectionStart = $resSaida.TextLength
+        $resSaida.SelectionColor = if ($l -match '\[ATENÇÃO\]') { New-Cor '#B45309' } elseif ($l -match '\[OK\]') { New-Cor '#15803D' } else { $cTexto }
+        $resSaida.AppendText("$l`n")
+    }
+    if ($linhas.Count -gt $estado.lidas) { $resSaida.ScrollToCaret() }
+    $estado.lidas = $linhas.Count
+}
 
 $janela = New-Object Windows.Forms.Form
 $janela.Text = 'SYSPro'
-$janela.ClientSize = New-Object Drawing.Size(560, 440)
+$janela.ClientSize = New-Object Drawing.Size(860, 580)
 $janela.StartPosition = 'CenterScreen'
-$janela.FormBorderStyle = 'FixedSingle'
-$janela.MaximizeBox = $false
+$janela.FormBorderStyle = 'Sizable'
+$janela.BackColor = $cFundo
 $janela.Font = New-Object Drawing.Font('Segoe UI', 10)
 
-$abas = New-Object Windows.Forms.TabControl
-$abas.Dock = 'Fill'
-$aba1 = New-Object Windows.Forms.TabPage; $aba1.Text = 'Liberar espaço'
-$aba2 = New-Object Windows.Forms.TabPage; $aba2.Text = 'Reparar'
-$aba3 = New-Object Windows.Forms.TabPage; $aba3.Text = 'Ferramentas'
-$abas.TabPages.AddRange(@($aba1, $aba2, $aba3))
-$janela.Controls.Add($abas)
+$menu = New-Object Windows.Forms.Panel
+$menu.SetBounds(0, 0, 200, 580); $menu.BackColor = $cMenu
+$janela.Controls.Add($menu)
+[void](New-Texto $menu 'SYSPro' 20 22 170 38 18 'White' 'Bold')
+[void](New-Texto $menu 'Cuide do seu PC' 22 62 170 22 9 (New-Cor '#9CA3AF'))
 
-$status = New-Object Windows.Forms.Label
-$status.SetBounds(12, 10, 520, 24)
-$status.Text = "Livre em C: $(Get-Livre). Clique em Analisar."
+$paginas = @{}
+$navegacao = @{}
+$y = 110
+foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'Resultado') {
+    $p = New-Object Windows.Forms.Panel
+    $p.SetBounds(200, 0, 660, 580); $p.Visible = $false
+    $janela.Controls.Add($p); $paginas[$nome] = $p
+    $b = New-Object Windows.Forms.Button
+    $b.Text = "   $nome"; $b.Tag = $nome; $b.SetBounds(0, $y, 200, 48); $b.TextAlign = 'MiddleLeft'
+    $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0; $b.ForeColor = 'White'; $b.BackColor = $cMenu; $b.Cursor = 'Hand'
+    $b.Font = New-Object Drawing.Font('Segoe UI', 11)
+    $b.Add_Click({ Show-Pagina $this.Tag })
+    $menu.Controls.Add($b); $navegacao[$nome] = $b
+    $y += 50
+}
 
-$lista = New-Object Windows.Forms.CheckedListBox
-$lista.SetBounds(12, 40, 530, 240)
-$lista.CheckOnClick = $true
-foreach ($i in $Itens) { [void]$lista.Items.Add($i.Nome, $i.Marcado) }
+function Show-Pagina($nome) {
+    foreach ($k in $paginas.Keys) {
+        $paginas[$k].Visible = ($k -eq $nome)
+        $navegacao[$k].BackColor = if ($k -eq $nome) { $cDestaque } else { $cMenu }
+    }
+}
+function Add-Titulo($pagina, $titulo, $explica) {
+    [void](New-Texto $pagina $titulo 24 18 600 36 17 $cTexto 'Bold')
+    [void](New-Texto $pagina $explica 26 56 600 24 10 $cSuave)
+}
 
-$bAnalisar = New-Botao 'Analisar' 12 295 170
-$bLimpar   = New-Botao 'Limpar marcados' 192 295 170
-$bGrandes  = New-Botao 'Arquivos grandes' 372 295 170
-$bApps     = New-Botao 'Desinstalar programas' 12 340 170
+# ---- Início
+$inicio = $paginas['Início']
+Add-Titulo $inicio 'Olá! Vamos ver como está o seu PC?' 'Nada é apagado nem alterado sem você confirmar.'
+$discoTexto = New-Texto $inicio '' 26 112 600 26 12 $cTexto 'Bold'
+$barra = New-Object Windows.Forms.Panel; $barra.SetBounds(28, 144, 600, 22); $barra.BackColor = New-Cor '#E5E7EB'
+$cheio = New-Object Windows.Forms.Panel; $barra.Controls.Add($cheio); $inicio.Controls.Add($barra)
+$discoAviso = New-Texto $inicio '' 26 174 600 24 10
+$bRaioX = New-Botao $inicio "Fazer o Raio-X do PC`nDá uma nota de saúde e diz o que fazer" 28 220 600 84 $true
+$bRaioX.Font = New-Object Drawing.Font('Segoe UI', 13, [Drawing.FontStyle]::Bold)
+$bIr = New-Botao $inicio "Liberar espaço no disco`nVeja o que pode ser apagado" 28 320 600 72
+$bIr.Font = New-Object Drawing.Font('Segoe UI', 12)
+$bSeg = New-Botao $inicio "Verificar segurança`nAntivírus, firewall e atualizações" 28 406 600 72
+$bSeg.Font = New-Object Drawing.Font('Segoe UI', 12)
+$bRaioX.Add_Click({ Start-Tarefa 'raiox' })
+$bSeg.Add_Click({ Start-Tarefa 'seguranca' })
+$bIr.Add_Click({ Show-Pagina 'Liberar espaço'; if (-not $estado.analisado -and -not $estado.disco) { Invoke-Analise } })
+
+function Update-Disco {
+    $c = Get-PSDrive C
+    $total = $c.Free + $c.Used
+    $uso = $c.Used / $total
+    $discoTexto.Text = "Disco C: $(Format-Tamanho $c.Free) livres de $(Format-Tamanho $total)"
+    $cheio.SetBounds(0, 0, [int]($barra.Width * $uso), $barra.Height)
+    if ($uso -gt 0.9) { $cheio.BackColor = New-Cor '#DC2626'; $discoAviso.Text = 'Seu disco está quase cheio. Vale liberar espaço.'; $discoAviso.ForeColor = New-Cor '#DC2626' }
+    else { $cheio.BackColor = New-Cor '#16A34A'; $discoAviso.Text = 'Espaço em ordem.'; $discoAviso.ForeColor = New-Cor '#16A34A' }
+}
+
+# ---- Liberar espaço
+$limpeza = $paginas['Liberar espaço']
+Add-Titulo $limpeza 'Liberar espaço' ''
+$passo = New-Texto $limpeza '' 26 56 600 24 10 $cSuave
+$status = New-Texto $limpeza 'Passo 1: clique em Analisar. Nada é apagado.' 28 84 600 30 10 $cTexto 'Bold'
+$status.TextAlign = 'MiddleLeft'; $status.BackColor = New-Cor '#DBEAFE'; $status.ForeColor = New-Cor '#1E40AF'
+$progresso = New-Object Windows.Forms.ProgressBar; $progresso.SetBounds(28, 117, 600, 8); $progresso.Visible = $false
+$limpeza.Controls.Add($progresso)
+$lista = New-Object Windows.Forms.ListView
+$lista.SetBounds(28, 128, 600, 348); $lista.View = 'Details'; $lista.CheckBoxes = $true; $lista.FullRowSelect = $true
+$lista.HeaderStyle = 'Nonclickable'; $lista.BorderStyle = 'FixedSingle'; $lista.BackColor = 'White'; $lista.ForeColor = $cTexto; $lista.MultiSelect = $false
+[void]$lista.Columns.Add('O que é', 440)
+[void]$lista.Columns.Add('Tamanho', 130, 'Right')
+$gSeguro = New-Object Windows.Forms.ListViewGroup('Recomendado: seguro apagar, o PC recria o que precisar')
+$gOpcional = New-Object Windows.Forms.ListViewGroup('Opcional: marque só se tiver certeza')
+[void]$lista.Groups.Add($gSeguro); [void]$lista.Groups.Add($gOpcional)
+foreach ($i in $Itens) {
+    $linha = New-Object Windows.Forms.ListViewItem($i.Nome)
+    [void]$linha.SubItems.Add('')
+    $linha.Group = if ($i.Marcado) { $gSeguro } else { $gOpcional }
+    $linha.Checked = $i.Marcado
+    [void]$lista.Items.Add($linha)
+}
+$limpeza.Controls.Add($lista)
+function Set-Colunas {
+    $larg = $lista.ClientSize.Width
+    $lista.Columns[1].Width = [int]($larg * 0.18)
+    $lista.Columns[0].Width = $larg - $lista.Columns[1].Width - [Windows.Forms.SystemInformation]::VerticalScrollBarWidth - 4
+}
+function Set-Tamanho($n, $texto) { $lista.Items[$n].SubItems[1].Text = $texto }
+function Set-Passo($n) {
+    $nomes = 'Analisar', 'Marcar o que apagar', 'Limpar'
+    $passo.Text = (0..2 | ForEach-Object { if ($_ -eq $n - 1) { "▶ $($_ + 1). $($nomes[$_].ToUpper())" } else { "$($_ + 1). $($nomes[$_])" } }) -join '      '
+}
+Set-Passo 1
+$bAnalisar = New-Botao $limpeza 'Analisar' 28 484 290 40 $true
+$bLimpar   = New-Botao $limpeza 'Limpar marcados' 338 484 290 40
+$bGrandes  = New-Botao $limpeza 'Ver arquivos grandes' 28 530 290 38
+$bApps     = New-Botao $limpeza 'Desinstalar programas' 338 530 290 38
 $bLimpar.Enabled = $false
-$aba1.Controls.AddRange(@($status, $lista, $bAnalisar, $bLimpar, $bGrandes, $bApps))
 
-function Set-Ocupado($sim) {
-    $janela.UseWaitCursor = $sim
-    $abas.Enabled = -not $sim
-    [Windows.Forms.Application]::DoEvents()
+function Set-Faixa($texto, $tipo = 'info') {
+    $status.Text = $texto
+    $cores = @{ info = '#DBEAFE', '#1E40AF'; ok = '#DCFCE7', '#166534'; alerta = '#FEF3C7', '#92400E' }
+    $status.BackColor = New-Cor $cores[$tipo][0]; $status.ForeColor = New-Cor $cores[$tipo][1]
+}
+function Set-Principal($botao, $sim) {
+    if (-not $botao.Enabled) { $botao.BackColor = New-Cor '#E5E7EB'; $botao.ForeColor = $cSuave; $botao.FlatAppearance.BorderSize = 0 }
+    elseif ($sim) { $botao.BackColor = $cDestaque; $botao.ForeColor = 'White'; $botao.FlatAppearance.BorderSize = 0 }
+    else { $botao.BackColor = 'White'; $botao.ForeColor = $cTexto; $botao.FlatAppearance.BorderSize = 1 }
+}
+function Update-BotaoLimpar {
+    if (-not $estado.analisado -or $estado.disco) { return }
+    $soma = [long]0
+    foreach ($n in $lista.CheckedIndices) { $soma += $Itens[$n].Bytes }
+    $bLimpar.Text = "Limpar marcados ($(Format-Tamanho $soma))"
+    $bLimpar.Enabled = $soma -gt 0
+    Set-Principal $bLimpar ($soma -gt 0)
+    Set-Principal $bAnalisar ($soma -eq 0)
+}
+$lista.Add_ItemChecked({ Update-BotaoLimpar })
+Set-Principal $bLimpar $false
+
+$estado.disco = ''
+
+function Start-Disco($tipo, $argumentos) {
+    $estado.disco = $tipo; $estado.dLidas = 0; $estado.atual = ''; $estado.pastas = 0
+    $estado.achados = New-Object System.Collections.ArrayList
+    $estado.dArq = Join-Path $env:TEMP ("syspro-{0}.txt" -f [guid]::NewGuid())
+    $estado.dRelogio = [Diagnostics.Stopwatch]::StartNew()
+    foreach ($b in $bAnalisar, $bLimpar, $bGrandes) { $b.Enabled = $false; Set-Principal $b $false }
+    $progresso.Value = 0; $progresso.Visible = $true
+    $progresso.Style = if ($tipo -eq 'grandes') { 'Marquee' } else { 'Blocks' }
+    Set-Faixa 'Começando... pode continuar usando o programa.'
+    $estado.dProc = Start-Process "$PSHOME\powershell.exe" -NoNewWindow -PassThru -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Eu`" $argumentos -Saida `"$($estado.dArq)`""
+    $motor.Start()
 }
 
 function Invoke-Analise {
-    Set-Ocupado $true
-    for ($n = 0; $n -lt $Itens.Count; $n++) {
-        $status.Text = "Analisando: $($Itens[$n].Nome)..."
-        [Windows.Forms.Application]::DoEvents()
-        Measure-Item $Itens[$n]
-        $marcado = $lista.GetItemChecked($n)
-        $lista.Items[$n] = "$($Itens[$n].Nome):  $(Format-Tamanho $Itens[$n].Bytes)"
-        $lista.SetItemChecked($n, $marcado)
-    }
-    $status.Text = "Livre em C: $(Get-Livre). Marque o que quer apagar."
-    $bLimpar.Enabled = $true
-    Set-Ocupado $false
+    if ($estado.disco) { return }
+    $progresso.Maximum = $Itens.Count
+    $estado.analisado = $false
+    for ($n = 0; $n -lt $Itens.Count; $n++) { Set-Tamanho $n 'na fila' }
+    $bLimpar.Text = 'Limpar marcados'
+    Start-Disco 'medir' '-Medir'
+    Set-Passo 1
+    $bAnalisar.Text = 'Parar análise'; $bAnalisar.Enabled = $true; Set-Principal $bAnalisar $false
 }
 
-$bAnalisar.Add_Click({ Invoke-Analise })
+function Stop-Analise {
+    $motor.Stop(); $estado.dProc.Kill(); $estado.disco = ''
+    Remove-Item -LiteralPath $estado.dArq -Force
+    $progresso.Visible = $false
+    for ($n = 0; $n -lt $Itens.Count; $n++) { if ($lista.Items[$n].SubItems[1].Text -in 'na fila', 'calculando...') { Set-Tamanho $n '' } }
+    $bAnalisar.Text = 'Analisar de novo'; $bGrandes.Enabled = $true
+    Set-Principal $bGrandes $false; Set-Principal $bAnalisar $true
+    Set-Faixa 'Análise parada. Nada foi apagado.' 'alerta'
+}
+
+function Complete-Disco($valor) {
+    $motor.Stop()
+    $tipo = $estado.disco; $estado.disco = ''; $estado.limpando = $false
+    $progresso.Visible = $false
+    foreach ($b in $bAnalisar, $bGrandes) { $b.Enabled = $true; Set-Principal $b $false }
+    Set-Principal $bAnalisar $true
+    Remove-Item -LiteralPath $estado.dArq -Force
+    Update-Disco
+    if ($tipo -eq 'medir') {
+        $estado.analisado = $true
+        $bAnalisar.Text = 'Analisar de novo'
+        Set-Passo 2
+        Update-BotaoLimpar
+        $soma = [long]0
+        foreach ($n in $lista.CheckedIndices) { $soma += $Itens[$n].Bytes }
+        if ($estado.liberado) {
+            Set-Faixa "Concluído! Liberei $($estado.liberado). Livre agora em C: $(Get-Livre)." 'ok'
+            $estado.liberado = ''
+        } else {
+            Set-Faixa "Pronto! Dá para liberar $(Format-Tamanho $soma). Passo 2: confira as marcas e clique em Limpar." 'ok'
+        }
+    }
+    if ($tipo -eq 'limpar') {
+        $estado.liberado = Format-Tamanho ([long]$valor)
+        Show-Aviso "Liberado: $($estado.liberado).`nLivre agora em C: $(Get-Livre).`n`nO que estava em uso foi deixado." | Out-Null
+        Invoke-Analise
+    }
+    if ($tipo -eq 'grandes') {
+        Update-BotaoLimpar
+        Set-Faixa "Busca concluída: $($estado.achados.Count) arquivo(s) acima de 200 MB." 'ok'
+        if ($estado.achados.Count) {
+            $sel = $estado.achados | Out-GridView -Title 'Escolha um arquivo e clique OK para abrir a pasta dele (nada é apagado)' -OutputMode Single
+            if ($sel) { Start-Process explorer.exe "/select,`"$($sel.Arquivo)`"" }
+        }
+    }
+}
+
+$motor = New-Object Windows.Forms.Timer
+$motor.Interval = 300
+$motor.Add_Tick({
+    $terminou = $estado.dProc.HasExited
+    try { $linhas = @([IO.File]::ReadAllLines($estado.dArq)) } catch { $linhas = @() }
+    $fim = $null
+    for ($k = $estado.dLidas; $k -lt $linhas.Count; $k++) {
+        $p = $linhas[$k].Split('|')
+        switch ($p[0]) {
+            'I' { $estado.atual = $Itens[[int]$p[1]].Nome; $estado.pos = [int]$p[1] + 1
+                  Set-Tamanho ([int]$p[1]) $(if ($estado.disco -eq 'limpar') { 'limpando...' } else { 'calculando...' }) }
+            'C' { $estado.pastas = [int]$p[1] }
+            'R' {
+                $n = [int]$p[1]; $Itens[$n].Bytes = [long]$p[2]
+                Set-Tamanho $n $(if ($Itens[$n].Bytes -lt 1MB) { 'nada' } else { Format-Tamanho $Itens[$n].Bytes })
+                $progresso.Value = $n + 1
+            }
+            'G' { [void]$estado.achados.Add([pscustomobject]@{ Tamanho = Format-Tamanho ([long]$p[1]); Arquivo = $p[2] }) }
+            'FIM' { $fim = $p[1] }
+        }
+    }
+    if ($linhas.Count -gt $estado.dLidas) { $estado.dLidas = $linhas.Count }
+    if ($null -ne $fim) { Complete-Disco $fim; return }
+    if ($terminou) {
+        $motor.Stop(); $estado.disco = ''; $estado.limpando = $false; $progresso.Visible = $false
+        foreach ($b in $bAnalisar, $bGrandes) { $b.Enabled = $true; Set-Principal $b $false }
+        Set-Principal $bAnalisar $true
+        $bAnalisar.Text = 'Analisar'
+        Set-Faixa 'A tarefa parou antes do fim. Tente de novo.' 'alerta'
+        return
+    }
+    $oque = switch ($estado.disco) { 'medir' { "Analisando $($estado.pos) de $($Itens.Count): $($estado.atual)" } 'limpar' { "Limpando: $($estado.atual)" } default { 'Procurando arquivos grandes' } }
+    Set-Faixa "$oque  ($([int]$estado.dRelogio.Elapsed.TotalSeconds) s, $($estado.pastas) pastas vistas)"
+})
+
+$bAnalisar.Add_Click({ if ($estado.disco -eq 'medir') { Stop-Analise } else { Invoke-Analise } })
 
 $bLimpar.Add_Click({
-    $escolhidos = @($lista.CheckedIndices | ForEach-Object { $Itens[$_] })
-    if (-not $escolhidos) { return }
+    if ($estado.disco) { return }
+    $marcados = @($lista.CheckedIndices)
+    if (-not $marcados) { return }
+    $escolhidos = @($marcados | ForEach-Object { $Itens[$_] })
     $total = [long]($escolhidos | Measure-Object Bytes -Sum).Sum
     $texto = "Apagar cerca de $(Format-Tamanho $total)?`n`nNão dá para desfazer.`n`n" + (($escolhidos | ForEach-Object Nome) -join "`n")
-    if ((Show-Aviso $texto 'YesNo') -ne 'Yes') { return }
-    Set-Ocupado $true
-    $liberado = [long]0
-    foreach ($i in $escolhidos) {
-        $status.Text = "Limpando: $($i.Nome)..."
-        [Windows.Forms.Application]::DoEvents()
-        $liberado += Clear-Itens $i
-    }
-    Set-Ocupado $false
-    Invoke-Analise
-    Show-Aviso "Liberado: $(Format-Tamanho $liberado).`nO que estava em uso foi deixado." | Out-Null
+    if ($escolhidos.Nome -contains 'Lixeira do Windows') { $texto = "ATENÇÃO: a LIXEIRA está marcada. O que está nela não volta.`n`n" + $texto }
+    if ((Show-Aviso $texto 'YesNo') -ne 'Yes') { Set-Faixa 'Nada foi apagado.' 'alerta'; return }
+    $estado.limpando = $true
+    Set-Passo 3
+    $progresso.Maximum = $Itens.Count
+    Start-Disco 'limpar' "-Limpar $($marcados -join ',')"
 })
 
-$bGrandes.Add_Click({
-    Set-Ocupado $true
-    $status.Text = 'Procurando arquivos acima de 200 MB na sua pasta...'
-    [Windows.Forms.Application]::DoEvents()
-    $grandes = Get-Arquivos $env:USERPROFILE | Where-Object Length -gt 200MB | Sort-Object Length -Descending |
-        Select-Object -First 100 @{n='Tamanho';e={Format-Tamanho $_.Length}}, @{n='Arquivo';e={$_.FullName}}
-    Set-Ocupado $false
-    $status.Text = "Livre em C: $(Get-Livre)."
-    if (-not $grandes) { Show-Aviso 'Nenhum arquivo acima de 200 MB.' | Out-Null; return }
-    $sel = $grandes | Out-GridView -Title 'Escolha um arquivo e clique OK para abrir a pasta dele (nada é apagado)' -OutputMode Single
-    if ($sel) { Start-Process explorer.exe "/select,`"$($sel.Arquivo)`"" }
-})
+$bGrandes.Add_Click({ if (-not $estado.disco) { Start-Disco 'grandes' '-Grandes' } })
 
 $bApps.Add_Click({ Start-Process 'ms-settings:appsfeatures' })
 
-$confirmar = 'completo', 'internet', 'update', 'impressora', 'icones', 'hibernar', 'winsxs', 'atualizar'
-foreach ($par in @(@($aba2, $Reparos), @($aba3, $Extras))) {
-    $n = 0
+# ---- Reparar e Ferramentas
+$explica = @{
+    diagnostico = 'Mostra erros e programas. Não muda nada'; completo = 'Faz os principais consertos de uma vez'
+    ponto = 'Para poder voltar atrás depois'; arquivos = 'Quando o Windows falha ou trava'
+    disco = 'Procura defeitos no disco'; saude = 'Mostra se o disco avisa falha'
+    erros = 'O que deu errado nos últimos dias'; drivers = 'Peças que o Windows não reconhece'
+    internet = 'Sem conexão ou páginas não abrem'; update = 'Atualizações que não instalam'
+    impressora = 'Impressão presa na fila'; som = 'O computador ficou mudo'
+    loja = 'A Store não abre ou não baixa'; icones = 'Ícones brancos ou trocados'
+    hora = 'Data ou hora erradas'; virus = 'Busca rápida com o antivírus'
+    memoria = 'Pode pedir para reiniciar'; winsxs = 'Apaga sobras de atualizações'
+    hibernar = 'Libera espaço. Dá para religar'; bateria = 'Saúde da bateria do notebook'
+    raiox = 'Nota de saúde e o que fazer'; seguranca = 'Antivírus, firewall e atualizações'
+    relatorio = 'Arquivo de texto para a assistência'; pastas = 'Onde o espaço está indo'
+    duplicados = 'Mostra cópias. Não apaga'; programas = 'Os maiores instalados'
+    inicio = 'Abre a lista do Windows'; novidades = 'Só mostra o que há de novo'
+    atualizar = 'Instala as versões novas'; rede = 'Vê se a conexão responde'
+    drivers_bkp = 'Útil antes de formatar'; limpawin = 'Abre a limpeza do próprio Windows'
+    restaurar = 'Desfaz mudanças recentes'
+}
+$confirmar = 'completo', 'internet', 'update', 'impressora', 'icones', 'hibernar', 'winsxs', 'atualizar', 'memoria'
+$dicas = New-Object Windows.Forms.ToolTip
+
+Add-Titulo $paginas['Reparar'] 'Reparar' 'Use quando algo estiver com problema. Os que mexem no PC pedem confirmação.'
+Add-Titulo $paginas['Ferramentas'] 'Ferramentas' 'Consultas e utilidades do dia a dia.'
+foreach ($par in @(@('Reparar', $Reparos), @('Ferramentas', $Extras))) {
+    $grade = New-Object Windows.Forms.FlowLayoutPanel
+    $grade.SetBounds(24, 92, 628, 474); $grade.AutoScroll = $true
+    $paginas[$par[0]].Controls.Add($grade)
     foreach ($chave in $par[1].Keys) {
-        $b = New-Botao $par[1][$chave] (10 + 270 * ($n % 2)) (10 + 40 * [math]::Floor($n / 2)) 262
-        $b.Tag = $chave
+        $b = New-Botao $grade "$($par[1][$chave])`n$($explica[$chave])" 0 0 296 58
+        $b.Tag = $chave; $b.TextAlign = 'MiddleLeft'; $b.Font = New-Object Drawing.Font('Segoe UI', 9)
+        $dicas.SetToolTip($b, $explica[$chave])
         $b.Add_Click({
             $t = $this.Tag
             if ($t -in $confirmar) {
@@ -415,10 +786,84 @@ foreach ($par in @(@($aba2, $Reparos), @($aba3, $Extras))) {
                 if ($t -eq 'atualizar') { $msg += "`nOs programas podem fechar durante a atualização." }
                 if ((Show-Aviso $msg 'YesNo') -ne 'Yes') { return }
             }
-            Start-Process "$PSHOME\powershell.exe" -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t"
+            Start-Tarefa $t
         })
-        $par[0].Controls.Add($b)
-        $n++
     }
 }
+
+$resultado = $paginas['Resultado']
+$resTitulo = New-Texto $resultado '' 24 18 600 36 17 $cTexto 'Bold'
+$resEstado = New-Texto $resultado '' 28 60 600 32 10 $cTexto 'Bold'
+$resEstado.TextAlign = 'MiddleLeft'
+$resBarra = New-Object Windows.Forms.ProgressBar; $resBarra.SetBounds(28, 95, 600, 8); $resBarra.Style = 'Marquee'; $resultado.Controls.Add($resBarra)
+$resSaida = New-Object Windows.Forms.RichTextBox
+$resSaida.SetBounds(28, 112, 600, 400); $resSaida.ReadOnly = $true; $resSaida.BackColor = 'White'; $resSaida.BorderStyle = 'None'
+$resSaida.Font = New-Object Drawing.Font('Consolas', 9.5); $resSaida.WordWrap = $true
+$resultado.Controls.Add($resSaida)
+$bVoltar = New-Botao $resultado 'Voltar' 28 524 600 42 $true
+$bVoltar.Add_Click({ Show-Pagina $estado.voltar })
+$navegacao['Resultado'].Text = '   Último resultado'
+$navegacao['Resultado'].Visible = $false
+
+$vigia = New-Object Windows.Forms.Timer
+$vigia.Interval = 400
+$vigia.Add_Tick({
+    $navegacao['Resultado'].Visible = $true
+    $terminou = $estado.proc.HasExited
+    Add-Saida
+    $seg = [int]$estado.relogio.Elapsed.TotalSeconds
+    if ($terminou) {
+        $vigia.Stop()
+        $estado.ocupado = $false
+        $resBarra.Visible = $false
+        $resEstado.Text = "Concluído em $seg s. Leia abaixo; linhas em laranja pedem atenção."
+        $resEstado.BackColor = New-Cor '#DCFCE7'; $resEstado.ForeColor = New-Cor '#166534'
+        $bVoltar.Text = 'Voltar'
+        Remove-Item -LiteralPath $estado.arq -Force
+        Update-Disco
+    } else {
+        $resEstado.Text = "Trabalhando há $seg s. Não desligue o computador."
+    }
+})
+
+$janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
+$janela.Add_FormClosing({
+    if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar.' | Out-Null }
+    elseif ($vigia.Enabled -and (Show-Aviso "Ainda estou fazendo: $($estado.nome).`nFechar mesmo assim? A tarefa continua por trás." 'YesNo') -ne 'Yes') { $_.Cancel = $true }
+})
+
+Update-Disco
+Show-Pagina 'Início'
+# tudo cresce junto com a janela: posições e letras seguem o desenho base de 860 x 580
+$desenho = New-Object System.Collections.ArrayList
+function Save-Desenho($pai) {
+    foreach ($c in $pai.Controls) {
+        [void]$desenho.Add(@{ c = $c; r = $c.Bounds; f = $c.Font.Size; e = $c.Font.Style; n = $c.Font.Name })
+        Save-Desenho $c
+    }
+}
+Save-Desenho $janela
+$g = $janela.CreateGraphics(); $zoom = $g.DpiX / 96; $g.Dispose()
+$letras = @{}
+function Set-Escala {
+    if ($janela.WindowState -eq 'Minimized') { return }
+    $fx = $janela.ClientSize.Width / 860; $fy = $janela.ClientSize.Height / 580
+    $fl = [math]::Min($fx, $fy) / $zoom * 1.08
+    $janela.SuspendLayout()
+    foreach ($d in $desenho) {
+        $tam = [math]::Round($d.f * $fl, 1)
+        $k = "$($d.n)|$tam|$($d.e)"
+        if (-not $letras[$k]) { $letras[$k] = New-Object Drawing.Font($d.n, [single]$tam, $d.e) }
+        $d.c.Font = $letras[$k]
+        $d.c.SetBounds([int]($d.r.X * $fx), [int]($d.r.Y * $fy), [int]($d.r.Width * $fx), [int]($d.r.Height * $fy))
+    }
+    $janela.ResumeLayout()
+    Set-Colunas
+    Update-Disco
+}
+$janela.Add_Resize({ Set-Escala })
+$janela.MinimumSize = New-Object Drawing.Size([int](880 * $zoom), [int](640 * $zoom))
+$janela.ClientSize = New-Object Drawing.Size([int](860 * $zoom), [int](580 * $zoom))
+$janela.WindowState = 'Maximized'
+$janela.Add_Shown({ Set-Escala; $janela.Activate() })
 [void]$janela.ShowDialog()
