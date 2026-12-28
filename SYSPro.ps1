@@ -245,7 +245,7 @@ function Invoke-RaioX {
     Write-Host "`n  Nada foi apagado nem alterado."
 }
 
-# só consulta: procura programas de IA (não abre nem muda nada)
+# só consulta: procura programas, comandos de IA (não abre nem muda nada)
 function Invoke-Ias {
     $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
     Write-Host "`nPROGRAMAS" -ForegroundColor Cyan
@@ -255,6 +255,14 @@ function Invoke-Ias {
         Write-Host ("  {0}  ({1})" -f $a.Name, $tipo)
     }
     if (-not $apps) { Write-Host '  Nenhum encontrado.' }
+
+    Write-Host "`nCOMANDOS DE TERMINAL" -ForegroundColor Cyan
+    $comandos = [ordered]@{ claude = 'Claude Code'; codex = 'Codex (OpenAI)'; gemini = 'Gemini CLI'; ollama = 'Ollama'; aider = 'Aider'; opencode = 'OpenCode'; copilot = 'GitHub Copilot'; 'cursor-agent' = 'Cursor Agent'; lms = 'LM Studio' }
+    $achou = 0
+    foreach ($c in $comandos.Keys) {
+        if (Get-Command $c -CommandType Application, ExternalScript -ErrorAction SilentlyContinue) { $achou++; Write-Host ("  {0}  (comando: {1})" -f $comandos[$c], $c) }
+    }
+    if (-not $achou) { Write-Host '  Nenhum encontrado.' }
 
     Write-Host "`nIsto só mostra. Nada foi apagado nem alterado."
     Write-Host 'IAs usadas direto no site, sem instalar, não aparecem aqui.'
