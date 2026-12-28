@@ -144,6 +144,7 @@ $Reparos = [ordered]@{
 $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
     seguranca   = 'Verificar segurança'
+    ias         = 'IAs instaladas no computador'
     relatorio   = 'Salvar relatório do PC'
     pastas      = 'Pastas que mais ocupam'
     duplicados  = 'Arquivos repetidos (só lista)'
@@ -244,9 +245,25 @@ function Invoke-RaioX {
     Write-Host "`n  Nada foi apagado nem alterado."
 }
 
+# só consulta: procura programas de IA (não abre nem muda nada)
+function Invoke-Ias {
+    $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
+    Write-Host "`nPROGRAMAS" -ForegroundColor Cyan
+    $apps = @(Get-StartApps | Where-Object { $_.Name -match $nomes -and $_.Name -notmatch 'Uninstall|Desinstalar' } | Sort-Object Name)
+    foreach ($a in $apps) {
+        $tipo = if ($a.AppID -match '_crx_') { 'atalho de site, abre no navegador' } else { 'programa' }
+        Write-Host ("  {0}  ({1})" -f $a.Name, $tipo)
+    }
+    if (-not $apps) { Write-Host '  Nenhum encontrado.' }
+
+    Write-Host "`nIsto só mostra. Nada foi apagado nem alterado."
+    Write-Host 'IAs usadas direto no site, sem instalar, não aparecem aqui.'
+}
+
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
+        'ias' { Invoke-Ias }
         'seguranca' {
             $d = Get-MpComputerStatus
             if ($d) {
@@ -772,6 +789,7 @@ $explica = @{
     memoria = 'Pode pedir para reiniciar'; winsxs = 'Apaga sobras de atualizações'
     hibernar = 'Libera espaço. Dá para religar'; bateria = 'Saúde da bateria do notebook'
     raiox = 'Nota de saúde e o que fazer'; seguranca = 'Antivírus, firewall e atualizações'
+    ias = 'Programas de IA. Só mostra'
     relatorio = 'Arquivo de texto para a assistência'; pastas = 'Onde o espaço está indo'
     duplicados = 'Mostra cópias. Não apaga'; programas = 'Os maiores instalados'
     inicio = 'Abre a lista do Windows'; novidades = 'Só mostra o que há de novo'
