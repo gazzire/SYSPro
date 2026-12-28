@@ -1,9 +1,9 @@
-﻿# SYSPor: libera espaço e repara o Windows. Código aberto, sem programas externos.
+﻿# SYSPro: libera espaço e repara o Windows. Código aberto, sem programas externos.
 param([string]$Tarefa = '', [switch]$SoAnalisar)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $Eu = $MyInvocation.MyCommand.Path
-$Log = Join-Path (Split-Path $Eu) 'syspor.log'
+$Log = Join-Path (Split-Path $Eu) 'syspro.log'
 
 function Write-Registro($texto) {
     Add-Content -Path $Log -Value ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $texto) -Encoding UTF8
@@ -215,7 +215,7 @@ function Invoke-Tarefa($nome) {
         'restaurar' { Start-Process rstrui.exe }
         'ponto' {
             Enable-ComputerRestore -Drive 'C:\'
-            Checkpoint-Computer -Description 'SYSPor' -RestorePointType MODIFY_SETTINGS
+            Checkpoint-Computer -Description 'SYSPro' -RestorePointType MODIFY_SETTINGS
             Get-ComputerRestorePoint | Select-Object -Last 3 SequenceNumber, Description | Format-Table | Out-Host
             Write-Host 'O Windows só permite um ponto novo a cada 24 horas.'
         }
@@ -285,7 +285,7 @@ function Invoke-Tarefa($nome) {
 
 if ($Tarefa) {
     $nomes = $Reparos + $Extras
-    $host.UI.RawUI.WindowTitle = "SYSPor: $($nomes[$Tarefa])"
+    $host.UI.RawUI.WindowTitle = "SYSPro: $($nomes[$Tarefa])"
     if ($Reparos.Contains($Tarefa)) { $ErrorActionPreference = 'Continue' }
     Write-Host "`n== $($nomes[$Tarefa]) ==`n" -ForegroundColor Cyan
     Write-Registro "Reparo iniciado: $Tarefa"
@@ -309,11 +309,11 @@ function New-Botao($texto, $x, $y, $larg) {
     $b.Text = $texto; $b.SetBounds($x, $y, $larg, 36); $b
 }
 function Show-Aviso($texto, $botoes = 'OK') {
-    [Windows.Forms.MessageBox]::Show($texto, 'SYSPor', $botoes)
+    [Windows.Forms.MessageBox]::Show($texto, 'SYSPro', $botoes)
 }
 
 $janela = New-Object Windows.Forms.Form
-$janela.Text = 'SYSPor'
+$janela.Text = 'SYSPro'
 $janela.ClientSize = New-Object Drawing.Size(560, 440)
 $janela.StartPosition = 'CenterScreen'
 $janela.FormBorderStyle = 'FixedSingle'

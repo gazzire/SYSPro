@@ -1,4 +1,4 @@
-# SYSPor
+# SYSPro
 
 [![Ler em Português](https://img.shields.io/badge/Ler%20em-Portugu%C3%AAs-green)](README.pt-BR.md)
 
@@ -9,12 +9,12 @@ The interface is in Brazilian Portuguese.
 ## Use
 
 1. Download the repository (Code > Download ZIP) and extract it.
-2. Double-click `Abrir SYSPor.bat` and accept the administrator prompt.
+2. Double-click `Abrir SYSPro.bat` and accept the administrator prompt.
 
 To only measure what could be freed, without deleting anything:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\SYSPor.ps1 -SoAnalisar
+powershell -ExecutionPolicy Bypass -File .\SYSPro.ps1 -SoAnalisar
 ```
 
 ## Free up space
