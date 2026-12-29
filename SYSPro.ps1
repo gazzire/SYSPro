@@ -1501,6 +1501,8 @@ $bNetTestar.Add_Click({ Start-Tarefa 'rede' })
 $bNetConsertar.Add_Click({
     if ((Show-Aviso "Consertar a internet?`n`nReinicia as configurações de rede. Se você usa IP fixo, anote-o antes." 'YesNo') -eq 'Yes') { Start-Tarefa 'internet' }
 })
+$bNetPonto = New-Botao $pNet 'Compartilhar a internet deste computador (ponto de acesso)' 28 516 600 42
+$bNetPonto.Add_Click({ Start-Process 'ms-settings:network-mobilehotspot' })
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
