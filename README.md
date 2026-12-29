@@ -29,6 +29,10 @@ Full diagnosis, full repair (restore point, CHKDSK, DISM, SFC), disk health, rec
 
 The AIs tab lists the installed AI tools and local models, shows whether they work or slow the computer down and which projects use or mention them, and uninstalls the ones you tick.
 
+## USB drive
+
+The Pendrive tab saves SYSPro, the Windows drivers and the list of installed programs to a new folder on a USB drive, without formatting or deleting anything, and reinstalls them later. It also opens the Windows reset screen. It does not back up your documents and it is not a bootable rescue drive.
+
 ## Tools
 
 PC X-ray (health score with advice), security check, PC report, biggest folders and programs, duplicate files (list only), installed AI apps and local models (with a slowdown warning and the projects that used them), uninstalling AI tools with their data folders (moved to the Recycle Bin), startup apps, outdated programs and update all (winget), internet test, driver backup, Windows cleanup and System Restore.
