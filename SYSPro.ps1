@@ -1397,6 +1397,11 @@ $bPenDrivers.Add_Click({ Start-Instalar 'pendrive_drivers' 'Instalar os drivers 
 $bPenProgramas.Add_Click({ Start-Instalar 'pendrive_programas' 'Instalar os programas salvos? Precisa de internet e pode demorar.' })
 [void](New-Texto $pPen 'Não guarda documentos nem fotos, e não liga o PC se o Windows não abrir.' 28 444 600 26 10 $cSuave)
 
+$bPenFabrica = New-Botao $pPen 'Voltar o PC ao modo fábrica' 28 486 600 44
+$bPenFabrica.Add_Click({
+    $aviso = "Vou abrir a tela de Recuperação do Windows. Lá, em Restaurar o PC, você escolhe:`n`n- Manter meus arquivos: tira os programas e deixa documentos e fotos.`n- Remover tudo: apaga TUDO. Não volta.`n`nAntes, salve no pendrive e copie seus documentos e fotos para outro disco.`nO SYSPro não apaga nada sozinho. Abrir a tela?"
+    if ([Windows.Forms.MessageBox]::Show($aviso, 'SYSPro - modo fábrica', 'YesNo', 'Warning', 'Button2') -eq 'Yes') { Start-Process 'ms-settings:recovery' }
+})
 $pen = @{ unidades = @(); salvos = @() }
 function Update-Pendrives {
     $pen.unidades = @(Get-Pendrives)
