@@ -741,7 +741,8 @@ function Get-Detalhe($i) {
     $t = "$($i.Nome): $(Get-Resumo $i)"
     if ($i.Id -eq 'claude-code') { $t += "`n   Atenção: a pasta .claude também guarda as conversas de código do app Claude." }
     foreach ($p in $i.Pastas) { $t += "`n   $p" }
-    if ($i.Projetos.Count) { $t += "`n   Usada em: $(Format-Projetos $i.Projetos)" }
+    if ($i.Modelo -and @($i.Projetos | Where-Object { $_ }).Count) { $t += "`n   CUIDADO: citado em $(Format-Projetos @($i.Projetos)). Esses projetos podem parar de funcionar." }
+    if ($i.Projetos.Count -and -not $i.Modelo) { $t += "`n   Usada em: $(Format-Projetos $i.Projetos)" }
     $t
 }
 
