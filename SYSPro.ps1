@@ -608,12 +608,18 @@ $IaCatalogo = @(
     @{ id = 'gemini'; nome = 'Gemini CLI'; npm = '@google/gemini-cli' }
     @{ id = 'opencode'; nome = 'OpenCode'; npm = 'opencode-ai' }
     @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot' }
+    @{ id = 'continue'; nome = 'Continue (no VS Code)'; ext = 'continue.continue' }
+    @{ id = 'cline'; nome = 'Cline (no VS Code)'; ext = 'saoudrizwan.claude-dev' }
 )
 
 function Get-IaItens {
     foreach ($ia in $IaCatalogo) {
         $item = [pscustomobject]@{ Id = $ia.id; Nome = $ia.nome; Npm = $null; Ext = $null; Modelo = $null; Programa = $null; Appx = $null; Proc = $ia.proc; Pastas = @(); Bytes = [long]0; Projetos = @() }
         if ($ia.npm -and (Test-Path "$env:APPDATA\npm\node_modules\$($ia.npm)")) { $item.Npm = $ia.npm; $item.Bytes += Get-Soma "$env:APPDATA\npm\node_modules\$($ia.npm)" }
+        if ($ia.ext) {
+            $dirs = @(Get-ChildItem "$env:USERPROFILE\.vscode\extensions" -Directory -Filter "$($ia.ext)-*" -ErrorAction SilentlyContinue)
+            if ($dirs) { $item.Ext = $ia.ext; foreach ($d in $dirs) { $item.Bytes += Get-Soma $d.FullName } }
+        }
         if ($item.Npm -or $item.Ext -or $item.Programa -or $item.Appx -or $item.Pastas.Count) { $item }
     }
 }
@@ -629,6 +635,7 @@ function Invoke-Espera($linha) {
 function Get-Resumo($i) {
     $partes = @()
     if ($i.Npm) { $partes += "comando ($($i.Npm))" }
+    if ($i.Ext) { $partes += 'extensão do VS Code' }
     $partes -join ' + '
 }
 
@@ -637,6 +644,7 @@ function Remove-Ia($i) {
         [void](Invoke-Espera "npm uninstall -g $($i.Npm)")
         if (Test-Path "$env:APPDATA\npm\node_modules\$($i.Npm)") { return "$($i.Nome): o npm não conseguiu remover. Feche a IA e tente de novo." }
     }
+    if ($i.Ext -and (Invoke-Espera "code --uninstall-extension $($i.Ext)") -ne 0) { return "$($i.Nome): o VS Code não conseguiu remover a extensão." }
     "$($i.Nome): removido."
 }
 
