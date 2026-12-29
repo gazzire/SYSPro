@@ -610,8 +610,17 @@ $IaCatalogo = @(
     @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot' }
     @{ id = 'continue'; nome = 'Continue (no VS Code)'; ext = 'continue.continue' }
     @{ id = 'cline'; nome = 'Cline (no VS Code)'; ext = 'saoudrizwan.claude-dev' }
+    @{ id = 'ollama'; nome = 'Ollama'; programa = '^Ollama' }
+    @{ id = 'antigravity'; nome = 'Antigravity'; programa = '^Antigravity' }
+    @{ id = 'lmstudio'; nome = 'LM Studio'; programa = '^LM Studio' }
+    @{ id = 'claude-app'; nome = 'Claude (aplicativo)'; appx = 'Claude' }
 )
 
+# programa instalado do jeito tradicional: usa o desinstalador dele
+function Get-Programa($padrao) {
+    $chaves = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    Get-ItemProperty $chaves -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match $padrao -and $_.UninstallString } | Select-Object -First 1
+}
 function Get-IaItens {
     foreach ($ia in $IaCatalogo) {
         $item = [pscustomobject]@{ Id = $ia.id; Nome = $ia.nome; Npm = $null; Ext = $null; Modelo = $null; Programa = $null; Appx = $null; Proc = $ia.proc; Pastas = @(); Bytes = [long]0; Projetos = @() }
@@ -620,6 +629,14 @@ function Get-IaItens {
             $dirs = @(Get-ChildItem "$env:USERPROFILE\.vscode\extensions" -Directory -Filter "$($ia.ext)-*" -ErrorAction SilentlyContinue)
             if ($dirs) { $item.Ext = $ia.ext; foreach ($d in $dirs) { $item.Bytes += Get-Soma $d.FullName } }
         }
+        if ($ia.programa) {
+            $p = Get-Programa $ia.programa
+            if ($p) {
+                $item.Programa = $ia.programa
+                if ($p.InstallLocation -and (Test-Path $p.InstallLocation.Trim('"'))) { $item.Bytes += Get-Soma $p.InstallLocation.Trim('"') }
+            }
+        }
+        if ($ia.appx -and (Get-AppxPackage -Name $ia.appx)) { $item.Appx = $ia.appx }
         if ($item.Npm -or $item.Ext -or $item.Programa -or $item.Appx -or $item.Pastas.Count) { $item }
     }
     $base = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$env:USERPROFILE\.ollama\models" }
@@ -645,6 +662,8 @@ function Get-Resumo($i) {
     if ($i.Modelo) { $partes += 'modelo do Ollama (apagado de vez; dá para baixar de novo)' }
     if ($i.Npm) { $partes += "comando ($($i.Npm))" }
     if ($i.Ext) { $partes += 'extensão do VS Code' }
+    if ($i.Programa) { $partes += 'programa (abre o desinstalador dele)' }
+    if ($i.Appx) { $partes += 'aplicativo (abre a tela de Apps do Windows)' }
     $partes -join ' + '
 }
 
@@ -655,6 +674,19 @@ function Remove-Ia($i) {
         if (Test-Path "$env:APPDATA\npm\node_modules\$($i.Npm)") { return "$($i.Nome): o npm não conseguiu remover. Feche a IA e tente de novo." }
     }
     if ($i.Ext -and (Invoke-Espera "code --uninstall-extension $($i.Ext)") -ne 0) { return "$($i.Nome): o VS Code não conseguiu remover a extensão." }
+    if ($i.Programa) {
+        $p = Get-Programa $i.Programa
+        if ($p) {
+            Start-Process cmd.exe -ArgumentList "/c `"$($p.UninstallString)`"" -WindowStyle Hidden
+            Show-Aviso "Abri o desinstalador do $($i.Nome). Quando ele terminar, clique em OK aqui." | Out-Null
+            if (Get-Programa $i.Programa) { return "$($i.Nome): o programa continua instalado. Não mexi nas pastas." }
+        }
+    }
+    if ($i.Appx) {
+        Start-Process 'ms-settings:appsfeatures'
+        Show-Aviso "Na tela que abriu, desinstale '$($i.Appx)'. Depois clique em OK aqui." | Out-Null
+        if (Get-AppxPackage -Name $i.Appx) { return "$($i.Nome): o aplicativo continua instalado." }
+    }
     "$($i.Nome): removido."
 }
 
