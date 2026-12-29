@@ -145,7 +145,6 @@ $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
     seguranca   = 'Verificar segurança'
     ias         = 'IAs instaladas no computador'
-    ias_remover = 'Desinstalar IAs'
     relatorio   = 'Salvar relatório do PC'
     pastas      = 'Pastas que mais ocupam'
     duplicados  = 'Arquivos repetidos (só lista)'
@@ -907,9 +906,9 @@ $bIr = New-Botao $inicio "Liberar espaço no disco`nVeja o que pode ser apagado"
 $bIr.Font = New-Object Drawing.Font('Segoe UI', 12)
 $bSeg = New-Botao $inicio "Verificar segurança`nAntivírus, firewall e atualizações" 28 406 600 72
 $bSeg.Font = New-Object Drawing.Font('Segoe UI', 12)
-$bIas = New-Botao $inicio "IAs instaladas no computador`nQuais são e quanto ocupam" 28 492 600 72
+$bIas = New-Botao $inicio "Inteligências artificiais`nVer, conferir e desinstalar" 28 492 600 72
 $bIas.Font = New-Object Drawing.Font('Segoe UI', 12)
-$bIas.Add_Click({ Start-Tarefa 'ias' })
+$bIas.Add_Click({ Show-Pagina 'IAs' })
 $bRaioX.Add_Click({ Start-Tarefa 'raiox' })
 $bSeg.Add_Click({ Start-Tarefa 'seguranca' })
 $bIr.Add_Click({ Show-Pagina 'Liberar espaço'; if (-not $estado.analisado -and -not $estado.disco) { Invoke-Analise } })
@@ -1140,7 +1139,6 @@ $explica = @{
     hibernar = 'Libera espaço. Dá para religar'; bateria = 'Saúde da bateria do notebook'
     raiox = 'Nota de saúde e o que fazer'; seguranca = 'Antivírus, firewall e atualizações'
     ias = 'Programas e modelos de IA. Só mostra'
-    ias_remover = 'Tira a IA do computador. Pede confirmação'
     relatorio = 'Arquivo de texto para a assistência'; pastas = 'Onde o espaço está indo'
     duplicados = 'Mostra cópias. Não apaga'; programas = 'Os maiores instalados'
     inicio = 'Abre a lista do Windows'; novidades = 'Só mostra o que há de novo'
@@ -1158,12 +1156,12 @@ foreach ($par in @(@('Reparar', $Reparos), @('Ferramentas', $Extras))) {
     $grade.SetBounds(24, 92, 628, 474); $grade.AutoScroll = $true
     $paginas[$par[0]].Controls.Add($grade)
     foreach ($chave in $par[1].Keys) {
+        if ($chave -eq 'ias') { continue }   # as IAs têm aba própria
         $b = New-Botao $grade "$($par[1][$chave])`n$($explica[$chave])" 0 0 296 58
         $b.Tag = $chave; $b.TextAlign = 'MiddleLeft'; $b.Font = New-Object Drawing.Font('Segoe UI', 9)
         $dicas.SetToolTip($b, $explica[$chave])
         $b.Add_Click({
             $t = $this.Tag
-            if ($t -eq 'ias_remover') { Show-Pagina 'IAs'; return }
             if ($t -in $confirmar) {
                 $msg = "$($this.Text)?`n`nIsso altera o computador. Salve seus trabalhos abertos."
                 if ($t -eq 'internet') { $msg += "`nSe você usa IP fixo, anote-o antes." }
