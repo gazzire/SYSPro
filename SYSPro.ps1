@@ -734,7 +734,7 @@ function New-JanelaIas {
     $aviso.Text = 'Marque o que quer tirar do computador. Nada vem marcado. Antes de remover, eu mostro tudo e pergunto. As pastas guardam conversas, memórias e ajustes: vão para a Lixeira (o espaço só libera quando você esvaziar).'
     $lv = New-Object Windows.Forms.ListView
     $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.CheckBoxes = $true; $lv.FullRowSelect = $true; $lv.ShowItemToolTips = $true
-    foreach ($c in @('IA', 260), @('O que será removido', 640), @('Tamanho', 120)) { [void]$lv.Columns.Add($c[0], [int]$c[1]) }
+    foreach ($c in @('IA', 260), @('O que será removido', 640), @('Tamanho', 120), @('Usada nos projetos', 700)) { [void]$lv.Columns.Add($c[0], [int]$c[1]) }
     $rodape = New-Object Windows.Forms.FlowLayoutPanel
     $rodape.Dock = 'Bottom'; $rodape.Height = 76; $rodape.Padding = New-Object Windows.Forms.Padding(12)
     $tirar = New-Object Windows.Forms.Button; $tirar.Text = 'Desinstalar marcadas'; $tirar.Width = 320; $tirar.Height = 48
@@ -765,6 +765,7 @@ function Get-Detalhe($i) {
     $t = "$($i.Nome): $(Get-Resumo $i)"
     if ($i.Id -eq 'claude-code') { $t += "`n   Atenção: a pasta .claude também guarda as conversas de código do app Claude." }
     foreach ($p in $i.Pastas) { $t += "`n   $p" }
+    if ($i.Projetos.Count) { $t += "`n   Usada em: $(Format-Projetos $i.Projetos)" }
     $t
 }
 
@@ -774,6 +775,8 @@ function Update-ListaIas($lv) {
         $linha = New-Object Windows.Forms.ListViewItem($i.Nome)
         [void]$linha.SubItems.Add((Get-Resumo $i))
         [void]$linha.SubItems.Add((Format-Tamanho $i.Bytes))
+        $i.Projetos = @(Get-IaProjetos $i.Id)
+        [void]$linha.SubItems.Add((Format-Projetos $i.Projetos))
         $linha.Tag = $i; $linha.ToolTipText = Get-Detalhe $i
         [void]$lv.Items.Add($linha)
     }
