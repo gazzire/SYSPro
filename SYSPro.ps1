@@ -737,42 +737,6 @@ function Remove-Ia($i) {
     "$($i.Nome): removido."
 }
 
-function New-JanelaIas {
-    $f = New-Object Windows.Forms.Form
-    $f.Text = 'SYSPro - Desinstalar IAs'; $f.WindowState = 'Maximized'; $f.StartPosition = 'CenterScreen'
-    $f.ClientSize = New-Object Drawing.Size(1100, 640); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = $cFundo
-    $aviso = New-Object Windows.Forms.Label
-    $aviso.Dock = 'Top'; $aviso.Height = 90; $aviso.Padding = New-Object Windows.Forms.Padding(16)
-    $aviso.Text = 'Marque o que quer tirar do computador. Nada vem marcado. Antes de remover, eu mostro tudo e pergunto. As pastas guardam conversas, memórias e ajustes: vão para a Lixeira (o espaço só libera quando você esvaziar).'
-    $lv = New-Object Windows.Forms.ListView
-    $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.CheckBoxes = $true; $lv.FullRowSelect = $true; $lv.ShowItemToolTips = $true
-    foreach ($c in @('IA', 260), @('O que será removido', 640), @('Tamanho', 120), @('Usada nos projetos', 700)) { [void]$lv.Columns.Add($c[0], [int]$c[1]) }
-    $rodape = New-Object Windows.Forms.FlowLayoutPanel
-    $rodape.Dock = 'Bottom'; $rodape.Height = 76; $rodape.Padding = New-Object Windows.Forms.Padding(12)
-    $tirar = New-Object Windows.Forms.Button; $tirar.Text = 'Desinstalar marcadas'; $tirar.Width = 320; $tirar.Height = 48
-    $fechar = New-Object Windows.Forms.Button; $fechar.Text = 'Fechar'; $fechar.Width = 180; $fechar.Height = 48; $fechar.DialogResult = 'Cancel'
-    $rodape.Controls.AddRange(@($tirar, $fechar))
-    $f.Controls.Add($lv); $f.Controls.Add($aviso); $f.Controls.Add($rodape)
-    $f.Tag = $lv
-    # colunas acompanham a largura da janela
-    $lv.Add_Resize({ $w = $this.ClientSize.Width - 4; $n = 0; foreach ($c in $this.Columns) { $c.Width = [int]($w * @(0.2, 0.36, 0.09, 0.35)[$n]); $n++ } })
-    $tirar.Add_Click({
-        $form = $this.FindForm(); $lv = $form.Tag
-        $itens = @($lv.CheckedItems | ForEach-Object { $_.Tag })
-        if (-not $itens) { Show-Aviso 'Marque pelo menos uma IA.' | Out-Null; return }
-        $texto = "Remover do computador?`n`n" + (($itens | ForEach-Object { Get-Detalhe $_ }) -join "`n`n")
-        $resposta = [Windows.Forms.MessageBox]::Show($texto, 'SYSPro - confirme', 'YesNo', 'Warning', 'Button2')
-        if ($resposta -ne 'Yes') { return }
-        $form.Enabled = $false
-        $recados = foreach ($i in $itens) { Remove-Ia $i }
-        $form.Enabled = $true
-        Show-Aviso ($recados -join "`n") | Out-Null
-        Update-ListaIas $lv
-    })
-    Update-ListaIas $lv
-    $f
-}
-
 function Get-Detalhe($i) {
     $t = "$($i.Nome): $(Get-Resumo $i)"
     if ($i.Id -eq 'claude-code') { $t += "`n   Atenção: a pasta .claude também guarda as conversas de código do app Claude." }
@@ -781,25 +745,6 @@ function Get-Detalhe($i) {
     $t
 }
 
-function Update-ListaIas($lv) {
-    $lv.Items.Clear()
-    foreach ($i in Get-IaItens) {
-        $linha = New-Object Windows.Forms.ListViewItem($i.Nome)
-        [void]$linha.SubItems.Add((Get-Resumo $i))
-        [void]$linha.SubItems.Add((Format-Tamanho $i.Bytes))
-        $i.Projetos = @(Get-IaProjetos $i.Id)
-        [void]$linha.SubItems.Add((Format-Projetos $i.Projetos))
-        $linha.Tag = $i; $linha.ToolTipText = Get-Detalhe $i
-        [void]$lv.Items.Add($linha)
-    }
-}
-
-function Show-Desinstalar {
-    $janela.Cursor = 'WaitCursor'
-    $f = New-JanelaIas
-    $janela.Cursor = 'Default'
-    [void]$f.ShowDialog($janela); $f.Dispose()
-}
 # procura o nome de cada modelo nos arquivos dos projetos, para você não apagar o que faz falta
 function Find-Citacoes($modelos) {
     $achado = @{}
@@ -1217,7 +1162,7 @@ foreach ($par in @(@('Reparar', $Reparos), @('Ferramentas', $Extras))) {
         $dicas.SetToolTip($b, $explica[$chave])
         $b.Add_Click({
             $t = $this.Tag
-            if ($t -eq 'ias_remover') { Show-Desinstalar; return }
+            if ($t -eq 'ias_remover') { Show-Pagina 'IAs'; return }
             if ($t -in $confirmar) {
                 $msg = "$($this.Text)?`n`nIsso altera o computador. Salve seus trabalhos abertos."
                 if ($t -eq 'internet') { $msg += "`nSe você usa IP fixo, anote-o antes." }
@@ -1241,9 +1186,9 @@ $resSaida.Font = New-Object Drawing.Font('Consolas', 9.5); $resSaida.WordWrap = 
 $resultado.Controls.Add($resSaida)
 $bVoltar = New-Botao $resultado 'Voltar' 28 524 600 42 $true
 $bVoltar.Add_Click({ Show-Pagina $estado.voltar })
-$bRemover = New-Botao $resultado 'Desinstalar IAs' 450 16 178 38
+$bRemover = New-Botao $resultado 'Abrir a aba IAs' 450 16 178 38
 $bRemover.Visible = $false; $bRemover.BringToFront()
-$bRemover.Add_Click({ Show-Desinstalar })
+$bRemover.Add_Click({ Show-Pagina 'IAs' })
 $navegacao['Resultado'].Text = '   Último resultado'
 $navegacao['Resultado'].Visible = $false
 
@@ -1274,10 +1219,11 @@ Add-Titulo $pIas 'IAs do computador' 'Tudo sobre as inteligências artificiais i
 $iaStatus = New-Texto $pIas '' 28 90 600 28 10 $cTexto 'Bold'
 $iaStatus.TextAlign = 'MiddleLeft'
 $iaLista = New-Object Windows.Forms.ListView
-$iaLista.SetBounds(28, 124, 600, 388); $iaLista.View = 'Details'; $iaLista.FullRowSelect = $true; $iaLista.ShowItemToolTips = $true
+$iaLista.SetBounds(28, 124, 600, 388); $iaLista.View = 'Details'; $iaLista.CheckBoxes = $true; $iaLista.FullRowSelect = $true; $iaLista.ShowItemToolTips = $true
 $iaLista.Font = New-Object Drawing.Font('Segoe UI', 9.5)
 foreach ($c in 'IA', 'Situação', 'Tamanho', 'Projetos que usam ou citam') { [void]$iaLista.Columns.Add($c, 100) }
 $pIas.Controls.Add($iaLista)
+$bIaTirar = New-Botao $pIas 'Desinstalar marcadas' 28 524 190 40 $true
 $bIaAtualizar = New-Botao $pIas 'Atualizar lista' 228 524 190 40
 $bIaRelatorio = New-Botao $pIas 'Relatório completo' 438 524 190 40
 
@@ -1326,6 +1272,19 @@ $iaTempo.Add_Tick({
 })
 $bIaAtualizar.Add_Click({ Start-ListaIas })
 $bIaRelatorio.Add_Click({ Start-Tarefa 'ias' })
+$bIaTirar.Add_Click({
+    if ($abaIas.proc -and -not $abaIas.proc.HasExited) { return }
+    $itens = @($iaLista.CheckedItems | ForEach-Object { $_.Tag })
+    if (-not $itens) { Show-Aviso 'Marque pelo menos uma IA na lista.' | Out-Null; return }
+    $texto = "Remover do computador?`n`n" + (($itens | ForEach-Object { Get-Detalhe $_ }) -join "`n`n")
+    if ([Windows.Forms.MessageBox]::Show($texto, 'SYSPro - confirme', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { $iaStatus.Text = 'Nada foi removido.'; return }
+    $janela.Enabled = $false
+    $recados = foreach ($i in $itens) { $iaStatus.Text = "Removendo $($i.Nome)..."; [Windows.Forms.Application]::DoEvents(); Remove-Ia $i }
+    $janela.Enabled = $true
+    Show-Aviso ($recados -join "`n") | Out-Null
+    Update-Disco
+    Start-ListaIas
+})
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
