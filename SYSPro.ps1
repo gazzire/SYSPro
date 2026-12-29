@@ -622,6 +622,14 @@ function Get-IaItens {
         }
         if ($item.Npm -or $item.Ext -or $item.Programa -or $item.Appx -or $item.Pastas.Count) { $item }
     }
+    $base = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$env:USERPROFILE\.ollama\models" }
+    foreach ($m in Get-ChildItem "$base\manifests" -Recurse -File -ErrorAction SilentlyContinue) {
+        try { $j = Get-Content $m.FullName -Raw | ConvertFrom-Json } catch { continue }
+        $nome = "$($m.Directory.Name):$($m.Name)"
+        if ($m.Directory.Parent.Name -ne 'library') { $nome = "$($m.Directory.Parent.Name)/$nome" }
+        [pscustomobject]@{ Id = 'modelo'; Nome = "Modelo $nome"; Npm = $null; Ext = $null; Modelo = $nome; Programa = $null; Appx = $null; Proc = $null; Pastas = @()
+            Bytes = [long](@($j.layers) + @($j.config) | Measure-Object size -Sum).Sum; Projetos = @() }
+    }
 }
 
 # espera um comando terminar sem congelar a janela; devolve o código de saída
@@ -634,12 +642,14 @@ function Invoke-Espera($linha) {
 
 function Get-Resumo($i) {
     $partes = @()
+    if ($i.Modelo) { $partes += 'modelo do Ollama (apagado de vez; dá para baixar de novo)' }
     if ($i.Npm) { $partes += "comando ($($i.Npm))" }
     if ($i.Ext) { $partes += 'extensão do VS Code' }
     $partes -join ' + '
 }
 
 function Remove-Ia($i) {
+    if ($i.Modelo -and (Invoke-Espera "ollama rm $($i.Modelo)") -ne 0) { return "$($i.Nome): não removi. Abra o Ollama e tente de novo." }
     if ($i.Npm) {
         [void](Invoke-Espera "npm uninstall -g $($i.Npm)")
         if (Test-Path "$env:APPDATA\npm\node_modules\$($i.Npm)") { return "$($i.Nome): o npm não conseguiu remover. Feche a IA e tente de novo." }
