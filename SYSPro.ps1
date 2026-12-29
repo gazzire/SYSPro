@@ -1495,6 +1495,12 @@ $bNetEsquecer.Add_Click({
     netsh.exe wlan delete profile name="$n" | Out-Null
     Update-Internet
 })
+$bNetTestar = New-Botao $pNet 'Testar a internet' 28 462 295 42
+$bNetConsertar = New-Botao $pNet 'Consertar a internet' 333 462 295 42
+$bNetTestar.Add_Click({ Start-Tarefa 'rede' })
+$bNetConsertar.Add_Click({
+    if ((Show-Aviso "Consertar a internet?`n`nReinicia as configurações de rede. Se você usa IP fixo, anote-o antes." 'YesNo') -eq 'Yes') { Start-Tarefa 'internet' }
+})
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
