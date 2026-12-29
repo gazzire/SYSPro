@@ -143,6 +143,7 @@ $Reparos = [ordered]@{
 
 $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
+    pendrive_salvar = 'Salvar no pendrive'
     seguranca   = 'Verificar segurança'
     ias         = 'IAs instaladas no computador'
     relatorio   = 'Salvar relatório do PC'
@@ -405,9 +406,26 @@ function Format-Projetos($lista) {
 }
 
 $IaComRegistro = [ordered]@{ 'claude-code' = 'Claude Code'; codex = 'Codex'; continue = 'Continue'; cline = 'Cline' }
+# ---------------- pendrive: só cria uma pasta nova, nunca apaga nem formata ----------------
+function Save-Pendrive($destino) {
+    if (-not $destino -or -not (Test-Path -LiteralPath $destino)) { Write-Item $false 'Pendrive não encontrado. Coloque e clique em Procurar.'; return }
+    $base = "SYSPro-Recuperacao-$env:COMPUTERNAME-$(Get-Date -Format 'yyyy-MM-dd-HHmm')"
+    $pasta = Join-Path $destino $base
+    for ($n = 2; Test-Path -LiteralPath $pasta; $n++) { $pasta = Join-Path $destino "$base-$n" }
+    New-Item -ItemType Directory -Path $pasta | Out-Null
+    if (-not (Test-Path -LiteralPath $pasta)) { Write-Item $false 'Não consegui gravar no pendrive. Veja se está protegido contra gravação.'; return }
+    Write-Host "Salvando em $pasta`n"
+
+    $origem = Split-Path $Eu -Parent
+    Copy-Item -LiteralPath $Eu -Destination (Join-Path $pasta 'SYSPro.ps1')
+    foreach ($a in 'Abrir SYSPro.bat', 'LICENSE') { if (Test-Path -LiteralPath (Join-Path $origem $a)) { Copy-Item -LiteralPath (Join-Path $origem $a) -Destination $pasta } }
+    Write-Item (Test-Path -LiteralPath (Join-Path $pasta 'SYSPro.ps1')) 'Programa SYSPro'
+    Write-Host "`nPronto. Nada foi apagado do pendrive."
+}
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
+        'pendrive_salvar' { Save-Pendrive $env:SYSPRO_PENDRIVE }
         'ias' { Invoke-Ias }
         'seguranca' {
             $d = Get-MpComputerStatus
@@ -868,7 +886,7 @@ $janela.Controls.Add($menu)
 $paginas = @{}
 $navegacao = @{}
 $y = 110
-foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs', 'Resultado') {
+foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs', 'Pendrive', 'Resultado') {
     $p = New-Object Windows.Forms.Panel
     $p.SetBounds(200, 0, 660, 580); $p.Visible = $false
     $janela.Controls.Add($p); $paginas[$nome] = $p
@@ -882,6 +900,7 @@ foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs',
 }
 
 function Show-Pagina($nome) {
+    if ($nome -eq 'Pendrive') { Update-Pendrives }
     if ($nome -eq 'IAs' -and -not $abaIas.carregada) { Start-ListaIas }
     foreach ($k in $paginas.Keys) {
         $paginas[$k].Visible = ($k -eq $nome)
@@ -1157,6 +1176,7 @@ foreach ($par in @(@('Reparar', $Reparos), @('Ferramentas', $Extras))) {
     $paginas[$par[0]].Controls.Add($grade)
     foreach ($chave in $par[1].Keys) {
         if ($chave -eq 'ias') { continue }   # as IAs têm aba própria
+        if ($chave -like 'pendrive_*') { continue }
         $b = New-Botao $grade "$($par[1][$chave])`n$($explica[$chave])" 0 0 296 58
         $b.Tag = $chave; $b.TextAlign = 'MiddleLeft'; $b.Font = New-Object Drawing.Font('Segoe UI', 9)
         $dicas.SetToolTip($b, $explica[$chave])
@@ -1283,6 +1303,40 @@ $bIaTirar.Add_Click({
     Show-Aviso ($recados -join "`n") | Out-Null
     Update-Disco
     Start-ListaIas
+})
+# ---- aba Pendrive
+$pPen = $paginas['Pendrive']
+Add-Titulo $pPen 'Pendrive' 'Guarde o que precisa antes de formatar ou consertar. Nada é apagado do pendrive.'
+[void](New-Texto $pPen '1. Coloque o pendrive e escolha:' 28 100 600 26 11 $cTexto 'Bold')
+$penLista = New-Object Windows.Forms.ComboBox
+$penLista.SetBounds(28, 132, 430, 30); $penLista.DropDownStyle = 'DropDownList'; $pPen.Controls.Add($penLista)
+$bPenProcurar = New-Botao $pPen 'Procurar de novo' 468 128 160 36
+[void](New-Texto $pPen '2. Grave no pendrive:' 28 184 600 26 11 $cTexto 'Bold')
+$bPenSalvar = New-Botao $pPen 'Salvar no pendrive' 28 216 600 56 $true
+
+function Get-Pendrives {
+    $letras = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | Where-Object Size | ForEach-Object DeviceID)
+    # HD ou SSD externo ligado no USB aparece como disco comum
+    $letras += @(Get-Disk | Where-Object BusType -eq 'USB' | Get-Partition | Where-Object DriveLetter | ForEach-Object { "$($_.DriveLetter):" })
+    foreach ($l in $letras | Sort-Object -Unique) {
+        $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$l'"
+        [pscustomobject]@{ Raiz = "$l\"; Texto = "$l  $($d.VolumeName)  ($(Format-Tamanho $d.FreeSpace) livres)" }
+    }
+}
+
+$pen = @{ unidades = @() }
+function Update-Pendrives {
+    $pen.unidades = @(Get-Pendrives)
+    $penLista.Items.Clear()
+    foreach ($u in $pen.unidades) { [void]$penLista.Items.Add($u.Texto) }
+    if ($pen.unidades) { $penLista.SelectedIndex = 0 } else { [void]$penLista.Items.Add('Nenhum pendrive encontrado'); $penLista.SelectedIndex = 0 }
+    $bPenSalvar.Enabled = [bool]$pen.unidades
+}
+$bPenProcurar.Add_Click({ Update-Pendrives })
+$bPenSalvar.Add_Click({
+    if (-not $pen.unidades) { return }
+    $env:SYSPRO_PENDRIVE = $pen.unidades[$penLista.SelectedIndex].Raiz
+    Start-Tarefa 'pendrive_salvar'
 })
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
