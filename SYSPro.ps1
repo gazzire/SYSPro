@@ -1444,6 +1444,15 @@ function Update-Internet {
     $netRede.Text = if ($r.Nome) { "Wi-Fi: $($r.Nome)   (sinal $($r.Sinal))" } elseif ($r.Roteador) { "Conectado por cabo ($($r.Placa))" } else { 'Sem conexão' }
     $netInfo.Text = if ($r.Roteador) { "Endereço do roteador: $($r.Roteador)" } else { 'Não encontrei o roteador.' }
 }
+$bNetRoteador = New-Botao $pNet 'Mudar o nome e a senha do Wi-Fi (abre o roteador)' 28 156 600 50 $true
+$bNetRoteador.Add_Click({
+    if (-not $net.roteador) { Show-Aviso 'Não encontrei o roteador. Confira se está conectado.' | Out-Null; return }
+    $passos = "O nome e a senha do Wi-Fi ficam no roteador. Vou abrir a página dele.`n`n1. Entre com o usuário e a senha do roteador (costumam estar na etiqueta embaixo dele).`n2. Procure por Wireless, Wi-Fi ou Rede sem fio.`n3. Mude o Nome da rede (SSID) e a Senha, e clique em Salvar.`n`nDepois, todos os aparelhos precisam entrar de novo com a senha nova.`n`nAbrir agora?"
+    if ((Show-Aviso $passos 'YesNo') -ne 'Yes') { return }
+    $url = "http://$($net.roteador)"
+    $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+    if (Test-Path $chrome) { Start-Process $chrome $url } else { Start-Process $url }
+})
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
