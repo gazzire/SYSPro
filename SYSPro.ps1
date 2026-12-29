@@ -934,7 +934,7 @@ $janela.Controls.Add($menu)
 $paginas = @{}
 $navegacao = @{}
 $y = 110
-foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs', 'Pendrive', 'Resultado') {
+foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs', 'Pendrive', 'Internet', 'Resultado') {
     $p = New-Object Windows.Forms.Panel
     $p.SetBounds(200, 0, 660, 580); $p.Visible = $false
     $janela.Controls.Add($p); $paginas[$nome] = $p
@@ -948,6 +948,7 @@ foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs',
 }
 
 function Show-Pagina($nome) {
+    if ($nome -eq 'Internet') { Update-Internet }
     if ($nome -eq 'Pendrive') { Update-Pendrives }
     if ($nome -eq 'IAs' -and -not $abaIas.carregada) { Start-ListaIas }
     foreach ($k in $paginas.Keys) {
@@ -1422,6 +1423,27 @@ $bPenSalvar.Add_Click({
     $env:SYSPRO_PENDRIVE = $pen.unidades[$penLista.SelectedIndex].Raiz
     Start-Tarefa 'pendrive_salvar'
 })
+# ---- aba Internet
+$pNet = $paginas['Internet']
+Add-Titulo $pNet 'Internet' 'A sua rede, em um lugar só.'
+$netRede = New-Texto $pNet '' 28 94 600 28 13 $cTexto 'Bold'
+$netInfo = New-Texto $pNet '' 28 124 600 24 10 $cSuave
+$net = @{ roteador = ''; rede = '' }
+
+function Get-RedeAtual {
+    $linhas = @(netsh.exe wlan show interfaces)
+    $nome = $linhas | ForEach-Object { if ($_ -match '^\s+SSID\s+:\s(.+)$') { $Matches[1].Trim() } } | Select-Object -First 1
+    $sinal = $linhas | ForEach-Object { if ($_ -match '^\s+(Sinal|Signal)\s+:\s(.+)$') { $Matches[2].Trim() } } | Select-Object -First 1
+    $rota = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
+    [pscustomobject]@{ Nome = $nome; Sinal = $sinal; Roteador = $rota.NextHop; Placa = $rota.InterfaceAlias }
+}
+
+function Update-Internet {
+    $r = Get-RedeAtual
+    $net.rede = $r.Nome; $net.roteador = $r.Roteador
+    $netRede.Text = if ($r.Nome) { "Wi-Fi: $($r.Nome)   (sinal $($r.Sinal))" } elseif ($r.Roteador) { "Conectado por cabo ($($r.Placa))" } else { 'Sem conexão' }
+    $netInfo.Text = if ($r.Roteador) { "Endereço do roteador: $($r.Roteador)" } else { 'Não encontrei o roteador.' }
+}
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
