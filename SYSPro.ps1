@@ -144,6 +144,7 @@ $Reparos = [ordered]@{
 $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
     pendrive_salvar = 'Salvar no pendrive'
+    pendrive_programas = 'Instalar os programas salvos'
     seguranca   = 'Verificar segurança'
     ias         = 'IAs instaladas no computador'
     relatorio   = 'Salvar relatório do PC'
@@ -426,11 +427,25 @@ function Save-Pendrive($destino) {
     $programas | Set-Content -LiteralPath (Join-Path $pasta 'lista-programas.txt') -Encoding UTF8
     Write-Item ($programas.Count -gt 0) "Lista de programas ($($programas.Count))"
 
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host '  Montando a lista para reinstalar (pode levar um minuto)...'
+        winget.exe export -o (Join-Path $pasta 'programas.json') --accept-source-agreements | Out-Null
+    }
+    Write-Item (Test-Path -LiteralPath (Join-Path $pasta 'programas.json')) 'Lista para reinstalar sozinho (winget)'
+
     Write-Host "`nPronto. Nada foi apagado do pendrive."
+}
+function Install-Programas($pasta) {
+    $lista = Join-Path $pasta 'programas.json'
+    if (-not (Test-Path -LiteralPath $lista)) { Write-Host 'Não achei programas.json nessa pasta.'; return }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host 'Instale o "Instalador de Aplicativo" pela Microsoft Store e tente de novo.'; return }
+    winget.exe import -i $lista --ignore-unavailable --accept-package-agreements --accept-source-agreements
+    Write-Host "`nTerminou. Programas que o Windows não conhece estão em lista-programas.txt: instale pelo site deles."
 }
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
+        'pendrive_programas' { Install-Programas $env:SYSPRO_SALVO }
         'pendrive_salvar' { Save-Pendrive $env:SYSPRO_PENDRIVE }
         'ias' { Invoke-Ias }
         'seguranca' {
@@ -840,10 +855,10 @@ $estado = @{ ocupado = $false; limpando = $false; analisado = $false; proc = $nu
 # Roda a tarefa sem janela separada e mostra a resposta na tela Resultado
 function Start-Tarefa($t) {
     $nome = ($Reparos + $Extras)[$t]
-    if ($t -eq 'atualizar') {
-        # o atualizador pode fazer perguntas: precisa de janela própria
+    if ($t -in 'atualizar', 'pendrive_programas') {
+        # instaladores podem fazer perguntas: precisam de janela própria
         Start-Process "$PSHOME\powershell.exe" -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t"
-        Show-Aviso 'Abri uma janela azul para as atualizações. Acompanhe por lá.' | Out-Null
+        Show-Aviso 'Abri uma janela azul. Acompanhe por lá.' | Out-Null
         return
     }
     if ($estado.ocupado) { Show-Aviso "Ainda estou fazendo: $($estado.nome).`nEspere terminar." | Out-Null; return }
@@ -1330,13 +1345,40 @@ function Get-Pendrives {
     }
 }
 
-$pen = @{ unidades = @() }
+[void](New-Texto $pPen '3. Depois de formatar, instale o que salvou:' 28 296 600 26 11 $cTexto 'Bold')
+$salvoLista = New-Object Windows.Forms.ComboBox
+$salvoLista.SetBounds(28, 328, 600, 30); $salvoLista.DropDownStyle = 'DropDownList'; $pPen.Controls.Add($salvoLista)
+$bPenProgramas = New-Botao $pPen 'Instalar os programas' 28 372 295 56
+
+# pastas salvas: nos pendrives e a própria pasta, quando o SYSPro é aberto direto do pendrive
+function Get-Salvos {
+    $p = @()
+    if (Test-Path -LiteralPath (Join-Path (Split-Path $Eu -Parent) 'programas.json')) { $p += Split-Path $Eu -Parent }
+    foreach ($u in $pen.unidades) { $p += @(Get-ChildItem -LiteralPath $u.Raiz -Directory -Filter 'SYSPro-Recuperacao-*' | Sort-Object LastWriteTime -Descending | ForEach-Object FullName) }
+    @($p | Select-Object -Unique)
+}
+
+function Start-Instalar($tarefa, $pergunta) {
+    if (-not $pen.salvos) { return }
+    $pasta = $pen.salvos[$salvoLista.SelectedIndex]
+    if ((Show-Aviso "$pergunta`n`nDe: $pasta" 'YesNo') -ne 'Yes') { return }
+    $env:SYSPRO_SALVO = $pasta
+    Start-Tarefa $tarefa
+}
+$bPenProgramas.Add_Click({ Start-Instalar 'pendrive_programas' 'Instalar os programas salvos? Precisa de internet e pode demorar.' })
+$pen = @{ unidades = @(); salvos = @() }
 function Update-Pendrives {
     $pen.unidades = @(Get-Pendrives)
     $penLista.Items.Clear()
     foreach ($u in $pen.unidades) { [void]$penLista.Items.Add($u.Texto) }
     if ($pen.unidades) { $penLista.SelectedIndex = 0 } else { [void]$penLista.Items.Add('Nenhum pendrive encontrado'); $penLista.SelectedIndex = 0 }
     $bPenSalvar.Enabled = [bool]$pen.unidades
+    $pen.salvos = @(Get-Salvos)
+    $salvoLista.Items.Clear()
+    foreach ($p in $pen.salvos) { [void]$salvoLista.Items.Add($p) }
+    if (-not $pen.salvos) { [void]$salvoLista.Items.Add('Nada salvo ainda') }
+    $salvoLista.SelectedIndex = 0
+    $bPenProgramas.Enabled = [bool]$pen.salvos
 }
 $bPenProcurar.Add_Click({ Update-Pendrives })
 $bPenSalvar.Add_Click({
