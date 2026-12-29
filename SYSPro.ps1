@@ -1,5 +1,5 @@
 ﻿# SYSPro: libera espaço e repara o Windows. Código aberto, sem programas externos.
-param([string]$Tarefa = '', [switch]$SoAnalisar, [switch]$Elevado, [string]$Saida = '', [switch]$Medir, [string]$Limpar = '', [switch]$Grandes)
+param([string]$Tarefa = '', [switch]$SoAnalisar, [switch]$Elevado, [string]$Saida = '', [switch]$Medir, [string]$Limpar = '', [switch]$Grandes, [switch]$ListarIas)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $Eu = $MyInvocation.MyCommand.Path
@@ -788,6 +788,20 @@ function Show-Desinstalar {
     $janela.Cursor = 'Default'
     [void]$f.ShowDialog($janela); $f.Dispose()
 }
+# ---- aba IAs: a lista é montada por trás, para a janela não travar
+function Get-ListaIas {
+    $lista = @(Get-IaItens)
+    foreach ($i in $lista) {
+        $i | Add-Member Oque (Get-Resumo $i) -Force
+    }
+    $lista
+}
+
+if ($ListarIas) {
+    [IO.File]::WriteAllText("$Saida.tmp", (ConvertTo-Json @(Get-ListaIas) -Depth 4), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath "$Saida.tmp" -Destination $Saida -Force
+    return
+}
 $estado = @{ ocupado = $false; limpando = $false; analisado = $false; proc = $null; arq = ''; lidas = 0; nome = ''; voltar = 'Início'; relogio = $null }
 
 # Roda a tarefa sem janela separada e mostra a resposta na tela Resultado
@@ -845,7 +859,7 @@ $janela.Controls.Add($menu)
 $paginas = @{}
 $navegacao = @{}
 $y = 110
-foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'Resultado') {
+foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'IAs', 'Resultado') {
     $p = New-Object Windows.Forms.Panel
     $p.SetBounds(200, 0, 660, 580); $p.Visible = $false
     $janela.Controls.Add($p); $paginas[$nome] = $p
@@ -859,6 +873,7 @@ foreach ($nome in 'Início', 'Liberar espaço', 'Reparar', 'Ferramentas', 'Resul
 }
 
 function Show-Pagina($nome) {
+    if ($nome -eq 'IAs' -and -not $abaIas.carregada) { Start-ListaIas }
     foreach ($k in $paginas.Keys) {
         $paginas[$k].Visible = ($k -eq $nome)
         $navegacao[$k].BackColor = if ($k -eq $nome) { $cDestaque } else { $cMenu }
@@ -1189,6 +1204,61 @@ $vigia.Add_Tick({
     }
 })
 
+# ---- aba IAs
+$pIas = $paginas['IAs']
+Add-Titulo $pIas 'IAs do computador' 'Tudo sobre as inteligências artificiais instaladas.'
+$iaStatus = New-Texto $pIas '' 28 90 600 28 10 $cTexto 'Bold'
+$iaStatus.TextAlign = 'MiddleLeft'
+$iaLista = New-Object Windows.Forms.ListView
+$iaLista.SetBounds(28, 124, 600, 388); $iaLista.View = 'Details'; $iaLista.FullRowSelect = $true; $iaLista.ShowItemToolTips = $true
+$iaLista.Font = New-Object Drawing.Font('Segoe UI', 9.5)
+foreach ($c in 'IA', 'O que é', 'Tamanho') { [void]$iaLista.Columns.Add($c, 100) }
+$pIas.Controls.Add($iaLista)
+$bIaAtualizar = New-Botao $pIas 'Atualizar lista' 228 524 190 40
+$bIaRelatorio = New-Botao $pIas 'Relatório completo' 438 524 190 40
+
+$abaIas = @{ carregada = $false; proc = $null; arq = ''; relogio = $null }
+$iaPartes = @(0.34, 0.5, 0.14)
+function Set-ColunasIas {
+    $w = $iaLista.ClientSize.Width - 4
+    for ($n = 0; $n -lt $iaLista.Columns.Count; $n++) { $iaLista.Columns[$n].Width = [int]($w * $iaPartes[$n]) }
+}
+$iaLista.Add_Resize({ Set-ColunasIas })
+Set-ColunasIas
+
+function Add-LinhaIa($i) {
+    $linha = New-Object Windows.Forms.ListViewItem([string]$i.Nome)
+    [void]$linha.SubItems.Add([string]$i.Oque)
+    [void]$linha.SubItems.Add((Format-Tamanho $i.Bytes))
+    $linha.Tag = $i
+    [void]$iaLista.Items.Add($linha)
+}
+
+function Start-ListaIas {
+    if ($abaIas.proc -and -not $abaIas.proc.HasExited) { return }
+    $abaIas.carregada = $true
+    $abaIas.arq = Join-Path $env:TEMP ("syspro-ias-{0}.json" -f [guid]::NewGuid())
+    $abaIas.relogio = [Diagnostics.Stopwatch]::StartNew()
+    $iaLista.Items.Clear()
+    $iaStatus.Text = 'Procurando as IAs...'
+    $abaIas.proc = Start-Process "$PSHOME\powershell.exe" -NoNewWindow -PassThru -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Eu`" -ListarIas -Saida `"$($abaIas.arq)`""
+    $iaTempo.Start()
+}
+
+$iaTempo = New-Object Windows.Forms.Timer
+$iaTempo.Interval = 300
+$iaTempo.Add_Tick({
+    if (-not $abaIas.proc.HasExited) { $iaStatus.Text = "Procurando as IAs... $([int]$abaIas.relogio.Elapsed.TotalSeconds) s. Pode usar as outras abas."; return }
+    $iaTempo.Stop()
+    if (-not (Test-Path -LiteralPath $abaIas.arq)) { $iaStatus.Text = 'Não consegui montar a lista. Clique em Atualizar lista.'; return }
+    $dados = [IO.File]::ReadAllText($abaIas.arq) | ConvertFrom-Json
+    Remove-Item -LiteralPath $abaIas.arq -Force
+    foreach ($i in $dados) { Add-LinhaIa $i }
+    Set-ColunasIas
+    $iaStatus.Text = "$($iaLista.Items.Count) item(ns) encontrados em $([int]$abaIas.relogio.Elapsed.TotalSeconds) s."
+})
+$bIaAtualizar.Add_Click({ Start-ListaIas })
+$bIaRelatorio.Add_Click({ Start-Tarefa 'ias' })
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
