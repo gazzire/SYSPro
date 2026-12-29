@@ -33,6 +33,10 @@ The AIs tab lists the installed AI tools and local models, shows whether they wo
 
 The Pendrive tab saves SYSPro, the Windows drivers and the list of installed programs to a new folder on a USB drive, without formatting or deleting anything, and reinstalls them later. It also opens the Windows reset screen. It does not back up your documents and it is not a bootable rescue drive.
 
+## Internet
+
+The Internet tab shows the current network and saved Wi-Fi networks, shows a saved password on request, forgets a network, measures speed, tests and fixes the connection, opens the router page and the Windows hotspot settings. The speed test exchanges test data with the public Cloudflare servers.
+
 ## Tools
 
 PC X-ray (health score with advice), security check, PC report, biggest folders and programs, duplicate files (list only), installed AI apps and local models (with a slowdown warning and the projects that used them), uninstalling AI tools with their data folders (moved to the Recycle Bin), startup apps, outdated programs and update all (winget), internet test, driver backup, Windows cleanup and System Restore.
