@@ -344,10 +344,49 @@ function Invoke-Ias {
         }
     }
     if ($achou) { Write-Host "  Juntos: $(Format-Tamanho $total)" } else { Write-Host '  Nenhum encontrado.' }
+    Write-Host "`nEM QUAIS PROJETOS FOI USADA" -ForegroundColor Cyan
+    foreach ($id in $IaComRegistro.Keys) { Write-Host "  $($IaComRegistro[$id]): $(Format-Projetos (Get-IaProjetos $id))" }
+    Write-Host '  Os modelos locais não guardam em qual projeto foram usados.'
     Write-Host "`nIsto só mostra. Nada foi apagado nem alterado."
     Write-Host 'IAs usadas direto no site, sem instalar, não aparecem aqui.'
 }
 
+# lê os registros que cada IA deixa no computador e devolve as pastas dos projetos
+function Find-Campo($arquivos, $padrao) {
+    foreach ($a in $arquivos) {
+        try { $texto = [IO.File]::ReadAllText($a) } catch { continue }
+        foreach ($m in [regex]::Matches($texto, $padrao)) { $m.Groups[1].Value -replace '\\\\', '\' }
+    }
+}
+
+function Get-IaProjetos($id) {
+    $casa = $env:USERPROFILE
+    $pastas = @(switch ($id) {
+        'claude-code' { Find-Campo "$casa\.claude.json" '"([A-Za-z]:(?:/|\\\\)[^"]*)":\s*\{' }
+        'codex' {
+            $novos = Get-ChildItem "$casa\.codex\sessions" -Recurse -File -Filter *.jsonl -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 100
+            foreach ($a in $novos) {
+                $linha = Get-Content -LiteralPath $a.FullName -TotalCount 1
+                if ($linha -match '"cwd":"((?:[^"\\]|\\.)*)"') { $Matches[1] -replace '\\\\', '\' }
+            }
+        }
+    })
+    $nomes = foreach ($p in $pastas) {
+        $p = ($p -replace '/', '\' -replace '\\\.claude\\worktrees\\.*$', '').TrimEnd('\')
+        if (-not $p -or $p -match '\\AppData\\|^[A-Za-z]:$' -or $p -eq $casa) { continue }
+        Split-Path $p -Leaf
+    }
+    @($nomes | Sort-Object -Unique)
+}
+
+function Format-Projetos($lista) {
+    if (-not $lista.Count) { return 'sem registro' }
+    $t = ($lista | Select-Object -First 8) -join ', '
+    if ($lista.Count -gt 8) { $t += " e mais $($lista.Count - 8)" }
+    $t
+}
+
+$IaComRegistro = [ordered]@{ 'claude-code' = 'Claude Code'; codex = 'Codex' }
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
