@@ -370,6 +370,12 @@ function Get-IaProjetos($id) {
                 if ($linha -match '"cwd":"((?:[^"\\]|\\.)*)"') { $Matches[1] -replace '\\\\', '\' }
             }
         }
+        'continue' {
+            foreach ($p in Find-Campo (Get-ChildItem "$casa\.continue\sessions" -File -Filter *.json -ErrorAction SilentlyContinue | ForEach-Object FullName) '"workspaceDirectory":\s*"([^"]+)"') {
+                if ($p -like 'file:*') { ([uri]$p).LocalPath } else { $p }
+            }
+        }
+        'cline' { Find-Campo "$env:APPDATA\Code\User\globalStorage\saoudrizwan.claude-dev\state\taskHistory.json" '"cwdOnTaskInitialization":\s*"([^"]+)"' }
     })
     $nomes = foreach ($p in $pastas) {
         $p = ($p -replace '/', '\' -replace '\\\.claude\\worktrees\\.*$', '').TrimEnd('\')
@@ -386,7 +392,7 @@ function Format-Projetos($lista) {
     $t
 }
 
-$IaComRegistro = [ordered]@{ 'claude-code' = 'Claude Code'; codex = 'Codex' }
+$IaComRegistro = [ordered]@{ 'claude-code' = 'Claude Code'; codex = 'Codex'; continue = 'Continue'; cline = 'Cline' }
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
