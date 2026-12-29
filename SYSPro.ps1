@@ -433,6 +433,13 @@ function Save-Pendrive($destino) {
     }
     Write-Item (Test-Path -LiteralPath (Join-Path $pasta 'programas.json')) 'Lista para reinstalar sozinho (winget)'
 
+    Write-Host '  Copiando os drivers (pode levar alguns minutos)...'
+    $drivers = Join-Path $pasta 'drivers'
+    New-Item -ItemType Directory -Path $drivers | Out-Null
+    DISM.exe /Online /Export-Driver "/Destination:$drivers" | Out-Null
+    $quantos = @(Get-ChildItem -LiteralPath $drivers -Recurse -Filter *.inf).Count
+    Write-Item ($LASTEXITCODE -eq 0 -and $quantos -gt 0) "Drivers ($quantos)"
+
     Write-Host "`nPronto. Nada foi apagado do pendrive."
 }
 function Install-Programas($pasta) {
