@@ -607,7 +607,7 @@ $IaCatalogo = @(
     @{ id = 'codex'; nome = 'Codex'; npm = '@openai/codex'; proc = '^codex'; pastas = 'H\.codex' }
     @{ id = 'gemini'; nome = 'Gemini CLI'; npm = '@google/gemini-cli'; pastas = 'H\.gemini'; soComPrograma = $true }
     @{ id = 'opencode'; nome = 'OpenCode'; npm = 'opencode-ai'; proc = '^opencode'; pastas = 'H\.opencode', 'H\.config\opencode', 'H\.local\share\opencode' }
-    @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot'; pastas = 'H\.copilot'; soComPrograma = True }
+    @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot'; pastas = 'H\.copilot'; soComPrograma = $true }
     @{ id = 'continue'; nome = 'Continue (no VS Code)'; ext = 'continue.continue'; proc = '^Code$'; pastas = 'H\.continue', 'A\Code\User\globalStorage\continue.continue' }
     @{ id = 'cline'; nome = 'Cline (no VS Code)'; ext = 'saoudrizwan.claude-dev'; proc = '^Code$'; pastas = 'H\.cline', 'A\Code\User\globalStorage\saoudrizwan.claude-dev' }
     @{ id = 'ollama'; nome = 'Ollama'; programa = '^Ollama'; proc = '^ollama'; pastas = 'H\.ollama', 'L\Ollama' }
