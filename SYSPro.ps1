@@ -441,6 +441,18 @@ function Save-Pendrive($destino) {
     $quantos = @(Get-ChildItem -LiteralPath $drivers -Recurse -Filter *.inf).Count
     Write-Item ($LASTEXITCODE -eq 0 -and $quantos -gt 0) "Drivers ($quantos)"
 
+    @(
+        'SYSPro - como recuperar o computador'
+        ''
+        '1. Dê dois cliques em "Abrir SYSPro.bat" (nesta pasta) e clique em Sim.'
+        '2. Entre na aba Pendrive.'
+        '3. Clique em "Instalar os drivers" e depois em "Instalar os programas" (precisa de internet).'
+        ''
+        'A lista completa dos programas está em lista-programas.txt.'
+        'Este pendrive NÃO liga o computador se o Windows não abrir, e NÃO guarda seus documentos e fotos.'
+    ) | Set-Content -LiteralPath (Join-Path $pasta 'LEIA-ME.txt') -Encoding UTF8
+    Write-Item (Test-Path -LiteralPath (Join-Path $pasta 'LEIA-ME.txt')) 'Instruções (LEIA-ME.txt)'
+
     Write-Host "`nPronto. Nada foi apagado do pendrive."
 }
 function Install-Programas($pasta) {
@@ -1383,6 +1395,8 @@ function Start-Instalar($tarefa, $pergunta) {
 }
 $bPenDrivers.Add_Click({ Start-Instalar 'pendrive_drivers' 'Instalar os drivers salvos? Use só neste mesmo computador.' })
 $bPenProgramas.Add_Click({ Start-Instalar 'pendrive_programas' 'Instalar os programas salvos? Precisa de internet e pode demorar.' })
+[void](New-Texto $pPen 'Não guarda documentos nem fotos, e não liga o PC se o Windows não abrir.' 28 444 600 26 10 $cSuave)
+
 $pen = @{ unidades = @(); salvos = @() }
 function Update-Pendrives {
     $pen.unidades = @(Get-Pendrives)
