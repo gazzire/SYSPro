@@ -144,6 +144,7 @@ $Reparos = [ordered]@{
 $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
     pendrive_salvar = 'Salvar no pendrive'
+    velocidade = 'Velocidade da internet'
     pendrive_drivers = 'Instalar os drivers salvos'
     pendrive_programas = 'Instalar os programas salvos'
     seguranca   = 'Verificar segurança'
@@ -468,9 +469,32 @@ function Install-Drivers($pasta) {
     pnputil.exe /add-driver "$drivers\*.inf" /subdirs /install
     Write-Host "`nTerminou. Se algo não funcionar, reinicie o computador."
 }
+# velocidade aproximada: troca dados de teste com o servidor público da Cloudflare
+function Measure-Internet {
+    foreach ($p in Get-NetAdapter -Physical | Where-Object Status -eq 'Up') { Write-Host "  Ligação: $($p.Name) a $($p.LinkSpeed) (entre o PC e o roteador)" }
+    $ping = @(Test-Connection -ComputerName 1.1.1.1 -Count 4 -ErrorAction SilentlyContinue)
+    if ($ping) { $ms = [int]($ping | Measure-Object ResponseTime -Average).Average; Write-Item ($ms -lt 80) "Tempo de resposta: $ms ms ($($ping.Count) de 4 voltaram)" } else { Write-Item $false 'Sem resposta ao teste' }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $web = New-Object Net.WebClient
+    try {
+        Write-Host '  Medindo o download...'
+        $t = [Diagnostics.Stopwatch]::StartNew()
+        $dados = $web.DownloadData('https://speed.cloudflare.com/__down?bytes=25000000')
+        $mb = $dados.Length * 8 / 1e6 / $t.Elapsed.TotalSeconds
+        Write-Item ($mb -ge 25) ("Download: {0:N0} Mbps" -f $mb)
+        Write-Host '  Medindo o upload...'
+        $envio = New-Object byte[] 5000000
+        $t.Restart()
+        [void]$web.UploadData('https://speed.cloudflare.com/__up', $envio)
+        $mb = $envio.Length * 8 / 1e6 / $t.Elapsed.TotalSeconds
+        Write-Item ($mb -ge 5) ("Upload: {0:N0} Mbps" -f $mb)
+    } catch { Write-Item $false "Não consegui medir: $($_.Exception.Message)" }
+    Write-Host "`nÉ uma medida aproximada: feche downloads e vídeos antes de comparar com o plano."
+}
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
+        'velocidade' { Measure-Internet }
         'pendrive_drivers' { Install-Drivers $env:SYSPRO_SALVO }
         'pendrive_programas' { Install-Programas $env:SYSPRO_SALVO }
         'pendrive_salvar' { Save-Pendrive $env:SYSPRO_PENDRIVE }
@@ -1225,7 +1249,7 @@ foreach ($par in @(@('Reparar', $Reparos), @('Ferramentas', $Extras))) {
     $paginas[$par[0]].Controls.Add($grade)
     foreach ($chave in $par[1].Keys) {
         if ($chave -eq 'ias') { continue }   # as IAs têm aba própria
-        if ($chave -like 'pendrive_*') { continue }
+        if ($chave -like 'pendrive_*' -or $chave -eq 'velocidade') { continue }
         $b = New-Botao $grade "$($par[1][$chave])`n$($explica[$chave])" 0 0 296 58
         $b.Tag = $chave; $b.TextAlign = 'MiddleLeft'; $b.Font = New-Object Drawing.Font('Segoe UI', 9)
         $dicas.SetToolTip($b, $explica[$chave])
@@ -1495,8 +1519,10 @@ $bNetEsquecer.Add_Click({
     netsh.exe wlan delete profile name="$n" | Out-Null
     Update-Internet
 })
-$bNetTestar = New-Botao $pNet 'Testar a internet' 28 462 295 42
-$bNetConsertar = New-Botao $pNet 'Consertar a internet' 333 462 295 42
+$bNetVelocidade = New-Botao $pNet 'Medir velocidade' 28 462 190 42 $true
+$bNetVelocidade.Add_Click({ Start-Tarefa 'velocidade' })
+$bNetTestar = New-Botao $pNet 'Testar a internet' 233 462 190 42
+$bNetConsertar = New-Botao $pNet 'Consertar a internet' 438 462 190 42
 $bNetTestar.Add_Click({ Start-Tarefa 'rede' })
 $bNetConsertar.Add_Click({
     if ((Show-Aviso "Consertar a internet?`n`nReinicia as configurações de rede. Se você usa IP fixo, anote-o antes." 'YesNo') -eq 'Yes') { Start-Tarefa 'internet' }
