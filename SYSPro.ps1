@@ -420,6 +420,12 @@ function Save-Pendrive($destino) {
     Copy-Item -LiteralPath $Eu -Destination (Join-Path $pasta 'SYSPro.ps1')
     foreach ($a in 'Abrir SYSPro.bat', 'LICENSE') { if (Test-Path -LiteralPath (Join-Path $origem $a)) { Copy-Item -LiteralPath (Join-Path $origem $a) -Destination $pasta } }
     Write-Item (Test-Path -LiteralPath (Join-Path $pasta 'SYSPro.ps1')) 'Programa SYSPro'
+    $chaves = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    $programas = @(Get-ItemProperty $chaves -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.SystemComponent } |
+        ForEach-Object { "$($_.DisplayName)  $($_.DisplayVersion)".Trim() } | Sort-Object -Unique)
+    $programas | Set-Content -LiteralPath (Join-Path $pasta 'lista-programas.txt') -Encoding UTF8
+    Write-Item ($programas.Count -gt 0) "Lista de programas ($($programas.Count))"
+
     Write-Host "`nPronto. Nada foi apagado do pendrive."
 }
 function Invoke-Tarefa($nome) {
