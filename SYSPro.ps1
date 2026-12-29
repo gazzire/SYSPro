@@ -806,6 +806,7 @@ function Start-Tarefa($t) {
     $atual = $paginas.Keys | Where-Object { $paginas[$_].Visible -and $_ -ne 'Resultado' } | Select-Object -First 1
     if ($atual) { $estado.voltar = $atual }
     $resTitulo.Text = $nome
+    $bRemover.Visible = ($t -eq 'ias')
     $resSaida.Clear()
     $resEstado.Text = 'Trabalhando...'; $resEstado.BackColor = New-Cor '#DBEAFE'; $resEstado.ForeColor = New-Cor '#1E40AF'
     $resBarra.Visible = $true
@@ -1161,6 +1162,9 @@ $resSaida.Font = New-Object Drawing.Font('Consolas', 9.5); $resSaida.WordWrap = 
 $resultado.Controls.Add($resSaida)
 $bVoltar = New-Botao $resultado 'Voltar' 28 524 600 42 $true
 $bVoltar.Add_Click({ Show-Pagina $estado.voltar })
+$bRemover = New-Botao $resultado 'Desinstalar IAs' 450 16 178 38
+$bRemover.Visible = $false; $bRemover.BringToFront()
+$bRemover.Add_Click({ Show-Desinstalar })
 $navegacao['Resultado'].Text = '   Último resultado'
 $navegacao['Resultado'].Visible = $false
 
