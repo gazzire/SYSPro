@@ -800,11 +800,44 @@ function Show-Desinstalar {
     $janela.Cursor = 'Default'
     [void]$f.ShowDialog($janela); $f.Dispose()
 }
+# procura o nome de cada modelo nos arquivos dos projetos, para você não apagar o que faz falta
+function Find-Citacoes($modelos) {
+    $achado = @{}
+    if (-not $modelos) { return $achado }
+    $padroes = @{}
+    foreach ($m in $modelos) { $padroes[$m] = '(?<![\w.-])' + [regex]::Escape(($m -replace ':latest$', '')) + '(?![\w.-])' }
+    $qualquer = ($padroes.Values) -join '|'
+    $casa = $env:USERPROFILE
+    $raizes = "$env:SystemDrive\Projetos", "$casa\Projetos", "$casa\source\repos", "$casa\Documents\GitHub" | Where-Object { Test-Path $_ } | Sort-Object -Unique
+    $pular = '^(node_modules|\.git|dist|build|venv|\.venv|__pycache__|site-packages|backup.*|_backup.*|pareceres)$'
+    $proprio = Split-Path $Eu -Parent
+    $anotar = { param($texto, $projeto) foreach ($m in $modelos) { if ($texto -match $padroes[$m]) { if (-not $achado[$m]) { $achado[$m] = @{} }; $achado[$m][$projeto] = 1 } } }
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
+    foreach ($raiz in $raizes) {
+        $pilha = New-Object System.Collections.Stack
+        foreach ($d in Get-ChildItem -LiteralPath $raiz -Directory) { if ($d.FullName -ne $proprio) { $pilha.Push(@($d.FullName, $d.Name, 1)) } }
+        while ($pilha.Count -and $relogio.Elapsed.TotalSeconds -lt 30) {
+            $pasta, $projeto, $nivel = $pilha.Pop()
+            foreach ($item in Get-ChildItem -LiteralPath $pasta -Force) {
+                if ($item.PSIsContainer) {
+                    if ($nivel -lt 4 -and $item.Name -notmatch $pular -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $pilha.Push(@($item.FullName, $projeto, ($nivel + 1))) }
+                } elseif ($item.Length -lt 300KB -and $item.Extension -match '^\.(py|js|ts|json|md|yaml|yml|toml|env|bat|ps1|cs)$') {
+                    try { $texto = [IO.File]::ReadAllText($item.FullName) } catch { continue }
+                    if ($texto -match $qualquer) { & $anotar $texto $projeto }
+                }
+            }
+        }
+    }
+    $cfg = "$casa\.continue\config.yaml"
+    if (Test-Path $cfg) { & $anotar ([IO.File]::ReadAllText($cfg)) 'Continue' }
+    $achado
+}
 # ---- aba IAs: a lista é montada por trás, para a janela não travar
 function Get-ListaIas {
     $lista = @(Get-IaItens)
     $so = Get-CimInstance Win32_OperatingSystem
     $ramTotal = [long]$so.TotalVisibleMemorySize * 1KB; $ramLivre = [long]$so.FreePhysicalMemory * 1KB; $vram = Get-Vram
+    $citado = Find-Citacoes @($lista | Where-Object Modelo | ForEach-Object Modelo)
     foreach ($i in $lista) {
         $i | Add-Member Oque (Get-Resumo $i) -Force
         $situacao = 'instalada'; $atencao = $false
@@ -822,6 +855,8 @@ function Get-ListaIas {
         }
         $i | Add-Member Situacao $situacao -Force
         $i | Add-Member Atencao $atencao -Force
+        $projetos = @(if ($i.Modelo) { if ($citado[$i.Modelo]) { $citado[$i.Modelo].Keys } } else { Get-IaProjetos $i.Id })
+        $i.Projetos = @($projetos | Sort-Object)
     }
     $lista
 }
@@ -1241,13 +1276,13 @@ $iaStatus.TextAlign = 'MiddleLeft'
 $iaLista = New-Object Windows.Forms.ListView
 $iaLista.SetBounds(28, 124, 600, 388); $iaLista.View = 'Details'; $iaLista.FullRowSelect = $true; $iaLista.ShowItemToolTips = $true
 $iaLista.Font = New-Object Drawing.Font('Segoe UI', 9.5)
-foreach ($c in 'IA', 'Situação', 'Tamanho') { [void]$iaLista.Columns.Add($c, 100) }
+foreach ($c in 'IA', 'Situação', 'Tamanho', 'Projetos que usam ou citam') { [void]$iaLista.Columns.Add($c, 100) }
 $pIas.Controls.Add($iaLista)
 $bIaAtualizar = New-Botao $pIas 'Atualizar lista' 228 524 190 40
 $bIaRelatorio = New-Botao $pIas 'Relatório completo' 438 524 190 40
 
 $abaIas = @{ carregada = $false; proc = $null; arq = ''; relogio = $null }
-$iaPartes = @(0.34, 0.5, 0.14)
+$iaPartes = @(0.24, 0.34, 0.11, 0.31)
 function Set-ColunasIas {
     $w = $iaLista.ClientSize.Width - 4
     for ($n = 0; $n -lt $iaLista.Columns.Count; $n++) { $iaLista.Columns[$n].Width = [int]($w * $iaPartes[$n]) }
@@ -1259,7 +1294,9 @@ function Add-LinhaIa($i) {
     $linha = New-Object Windows.Forms.ListViewItem([string]$i.Nome)
     [void]$linha.SubItems.Add([string]$i.Situacao)
     [void]$linha.SubItems.Add((Format-Tamanho $i.Bytes))
-    $linha.Tag = $i; $linha.ToolTipText = "$($i.Nome)`n$($i.Situacao)`n$($i.Oque)"
+    $usos = @($i.Projetos | Where-Object { $_ })
+    [void]$linha.SubItems.Add($(if ($usos) { Format-Projetos $usos } else { 'não achei' }))
+    $linha.Tag = $i; $linha.ToolTipText = "$($i.Nome)`n$($i.Situacao)`n$($i.Oque)`n$($usos -join ', ')"
     if ($i.Atencao) { $linha.ForeColor = New-Cor '#B45309' }
     [void]$iaLista.Items.Add($linha)
 }
