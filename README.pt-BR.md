@@ -25,7 +25,7 @@ Diagnóstico completo, reparo completo (ponto de restauração, CHKDSK, DISM, SF
 
 ## Ferramentas
 
-Raio-X do PC (nota de saúde com conselhos), verificação de segurança, relatório do PC, pastas e programas que mais ocupam, arquivos repetidos (só lista), IAs instaladas e modelos locais (com aviso de lentidão), o que abre com o Windows, programas desatualizados e atualizar todos (winget), teste de internet, cópia dos drivers, limpeza do Windows e Restauração do Sistema.
+Raio-X do PC (nota de saúde com conselhos), verificação de segurança, relatório do PC, pastas e programas que mais ocupam, arquivos repetidos (só lista), IAs instaladas e modelos locais (com os projetos onde foram usadas, desinstalação com as pastas, que vão para a Lixeira, e aviso de lentidão), o que abre com o Windows, programas desatualizados e atualizar todos (winget), teste de internet, cópia dos drivers, limpeza do Windows e Restauração do Sistema.
 
 ## Segurança
 
