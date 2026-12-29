@@ -145,6 +145,7 @@ $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
     seguranca   = 'Verificar segurança'
     ias         = 'IAs instaladas no computador'
+    ias_remover = 'Desinstalar IAs'
     relatorio   = 'Salvar relatório do PC'
     pastas      = 'Pastas que mais ocupam'
     duplicados  = 'Arquivos repetidos (só lista)'
@@ -600,6 +601,100 @@ function New-Botao($pai, $texto, $x, $y, $larg, $alt = 42, $principal = $false) 
 function Show-Aviso($texto, $botoes = 'OK') {
     [Windows.Forms.MessageBox]::Show($texto, 'SYSPro', $botoes)
 }
+# ---------------- desinstalar IAs: nada vem marcado e tudo pede confirmação ----------------
+$IaCatalogo = @(
+    @{ id = 'claude-code'; nome = 'Claude Code'; npm = '@anthropic-ai/claude-code' }
+    @{ id = 'codex'; nome = 'Codex'; npm = '@openai/codex' }
+    @{ id = 'gemini'; nome = 'Gemini CLI'; npm = '@google/gemini-cli' }
+    @{ id = 'opencode'; nome = 'OpenCode'; npm = 'opencode-ai' }
+    @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot' }
+)
+
+function Get-IaItens {
+    foreach ($ia in $IaCatalogo) {
+        $item = [pscustomobject]@{ Id = $ia.id; Nome = $ia.nome; Npm = $null; Ext = $null; Modelo = $null; Programa = $null; Appx = $null; Proc = $ia.proc; Pastas = @(); Bytes = [long]0; Projetos = @() }
+        if ($ia.npm -and (Test-Path "$env:APPDATA\npm\node_modules\$($ia.npm)")) { $item.Npm = $ia.npm; $item.Bytes += Get-Soma "$env:APPDATA\npm\node_modules\$($ia.npm)" }
+        if ($item.Npm -or $item.Ext -or $item.Programa -or $item.Appx -or $item.Pastas.Count) { $item }
+    }
+}
+
+# espera um comando terminar sem congelar a janela; devolve o código de saída
+function Invoke-Espera($linha) {
+    $p = Start-Process cmd.exe -ArgumentList "/c `"$linha`"" -PassThru -WindowStyle Minimized
+    $null = $p.Handle
+    while (-not $p.HasExited) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+    $p.ExitCode
+}
+
+function Get-Resumo($i) {
+    $partes = @()
+    if ($i.Npm) { $partes += "comando ($($i.Npm))" }
+    $partes -join ' + '
+}
+
+function Remove-Ia($i) {
+    if ($i.Npm) {
+        [void](Invoke-Espera "npm uninstall -g $($i.Npm)")
+        if (Test-Path "$env:APPDATA\npm\node_modules\$($i.Npm)") { return "$($i.Nome): o npm não conseguiu remover. Feche a IA e tente de novo." }
+    }
+    "$($i.Nome): removido."
+}
+
+function New-JanelaIas {
+    $f = New-Object Windows.Forms.Form
+    $f.Text = 'SYSPro - Desinstalar IAs'; $f.WindowState = 'Maximized'; $f.StartPosition = 'CenterScreen'
+    $f.ClientSize = New-Object Drawing.Size(1100, 640); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = $cFundo
+    $aviso = New-Object Windows.Forms.Label
+    $aviso.Dock = 'Top'; $aviso.Height = 90; $aviso.Padding = New-Object Windows.Forms.Padding(16)
+    $aviso.Text = 'Marque o que quer tirar do computador. Nada vem marcado. Antes de remover, eu mostro tudo e pergunto.'
+    $lv = New-Object Windows.Forms.ListView
+    $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.CheckBoxes = $true; $lv.FullRowSelect = $true; $lv.ShowItemToolTips = $true
+    foreach ($c in @('IA', 260), @('O que será removido', 640), @('Tamanho', 120)) { [void]$lv.Columns.Add($c[0], [int]$c[1]) }
+    $rodape = New-Object Windows.Forms.FlowLayoutPanel
+    $rodape.Dock = 'Bottom'; $rodape.Height = 76; $rodape.Padding = New-Object Windows.Forms.Padding(12)
+    $tirar = New-Object Windows.Forms.Button; $tirar.Text = 'Desinstalar marcadas'; $tirar.Width = 320; $tirar.Height = 48
+    $fechar = New-Object Windows.Forms.Button; $fechar.Text = 'Fechar'; $fechar.Width = 180; $fechar.Height = 48; $fechar.DialogResult = 'Cancel'
+    $rodape.Controls.AddRange(@($tirar, $fechar))
+    $f.Controls.Add($lv); $f.Controls.Add($aviso); $f.Controls.Add($rodape)
+    $f.Tag = $lv
+    # colunas acompanham a largura da janela
+    $lv.Add_Resize({ $w = $this.ClientSize.Width - 4; $n = 0; foreach ($c in $this.Columns) { $c.Width = [int]($w * @(0.2, 0.36, 0.09, 0.35)[$n]); $n++ } })
+    $tirar.Add_Click({
+        $form = $this.FindForm(); $lv = $form.Tag
+        $itens = @($lv.CheckedItems | ForEach-Object { $_.Tag })
+        if (-not $itens) { Show-Aviso 'Marque pelo menos uma IA.' | Out-Null; return }
+        $texto = "Remover do computador?`n`n" + (($itens | ForEach-Object { Get-Detalhe $_ }) -join "`n`n")
+        $resposta = [Windows.Forms.MessageBox]::Show($texto, 'SYSPro - confirme', 'YesNo', 'Warning', 'Button2')
+        if ($resposta -ne 'Yes') { return }
+        $form.Enabled = $false
+        $recados = foreach ($i in $itens) { Remove-Ia $i }
+        $form.Enabled = $true
+        Show-Aviso ($recados -join "`n") | Out-Null
+        Update-ListaIas $lv
+    })
+    Update-ListaIas $lv
+    $f
+}
+
+function Get-Detalhe($i) { "$($i.Nome): $(Get-Resumo $i)" }
+
+function Update-ListaIas($lv) {
+    $lv.Items.Clear()
+    foreach ($i in Get-IaItens) {
+        $linha = New-Object Windows.Forms.ListViewItem($i.Nome)
+        [void]$linha.SubItems.Add((Get-Resumo $i))
+        [void]$linha.SubItems.Add((Format-Tamanho $i.Bytes))
+        $linha.Tag = $i; $linha.ToolTipText = Get-Detalhe $i
+        [void]$lv.Items.Add($linha)
+    }
+}
+
+function Show-Desinstalar {
+    $janela.Cursor = 'WaitCursor'
+    $f = New-JanelaIas
+    $janela.Cursor = 'Default'
+    [void]$f.ShowDialog($janela); $f.Dispose()
+}
 $estado = @{ ocupado = $false; limpando = $false; analisado = $false; proc = $null; arq = ''; lidas = 0; nome = ''; voltar = 'Início'; relogio = $null }
 
 # Roda a tarefa sem janela separada e mostra a resposta na tela Resultado
@@ -926,6 +1021,7 @@ $explica = @{
     hibernar = 'Libera espaço. Dá para religar'; bateria = 'Saúde da bateria do notebook'
     raiox = 'Nota de saúde e o que fazer'; seguranca = 'Antivírus, firewall e atualizações'
     ias = 'Programas e modelos de IA. Só mostra'
+    ias_remover = 'Tira a IA do computador. Pede confirmação'
     relatorio = 'Arquivo de texto para a assistência'; pastas = 'Onde o espaço está indo'
     duplicados = 'Mostra cópias. Não apaga'; programas = 'Os maiores instalados'
     inicio = 'Abre a lista do Windows'; novidades = 'Só mostra o que há de novo'
@@ -948,6 +1044,7 @@ foreach ($par in @(@('Reparar', $Reparos), @('Ferramentas', $Extras))) {
         $dicas.SetToolTip($b, $explica[$chave])
         $b.Add_Click({
             $t = $this.Tag
+            if ($t -eq 'ias_remover') { Show-Desinstalar; return }
             if ($t -in $confirmar) {
                 $msg = "$($this.Text)?`n`nIsso altera o computador. Salve seus trabalhos abertos."
                 if ($t -eq 'internet') { $msg += "`nSe você usa IP fixo, anote-o antes." }
