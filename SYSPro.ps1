@@ -1439,6 +1439,7 @@ function Get-RedeAtual {
 }
 
 function Update-Internet {
+    Update-Redes
     $r = Get-RedeAtual
     $net.rede = $r.Nome; $net.roteador = $r.Roteador
     $netRede.Text = if ($r.Nome) { "Wi-Fi: $($r.Nome)   (sinal $($r.Sinal))" } elseif ($r.Roteador) { "Conectado por cabo ($($r.Placa))" } else { 'Sem conexão' }
@@ -1453,6 +1454,18 @@ $bNetRoteador.Add_Click({
     $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
     if (Test-Path $chrome) { Start-Process $chrome $url } else { Start-Process $url }
 })
+[void](New-Texto $pNet 'Redes Wi-Fi que este computador guardou:' 28 218 600 26 11 $cTexto 'Bold')
+$netLista = New-Object Windows.Forms.ListBox
+$netLista.SetBounds(28, 248, 600, 150); $netLista.IntegralHeight = $false; $pNet.Controls.Add($netLista)
+
+function Get-RedesSalvas {
+    @(netsh.exe wlan show profiles | ForEach-Object { if ($_ -match '^\s*[^:]*(Profile|Perfil|Perfis)[^:]*:\s(.+)$') { $Matches[2].Trim() } } | Sort-Object -Unique)
+}
+
+function Update-Redes {
+    $netLista.Items.Clear()
+    foreach ($n in Get-RedesSalvas) { [void]$netLista.Items.Add($n) }
+}
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
