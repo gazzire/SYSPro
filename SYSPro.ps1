@@ -144,6 +144,7 @@ $Reparos = [ordered]@{
 $Extras = [ordered]@{
     raiox       = 'RAIO-X DO PC (só olha)'
     pendrive_salvar = 'Salvar no pendrive'
+    pendrive_drivers = 'Instalar os drivers salvos'
     pendrive_programas = 'Instalar os programas salvos'
     seguranca   = 'Verificar segurança'
     ias         = 'IAs instaladas no computador'
@@ -449,9 +450,16 @@ function Install-Programas($pasta) {
     winget.exe import -i $lista --ignore-unavailable --accept-package-agreements --accept-source-agreements
     Write-Host "`nTerminou. Programas que o Windows não conhece estão em lista-programas.txt: instale pelo site deles."
 }
+function Install-Drivers($pasta) {
+    $drivers = Join-Path $pasta 'drivers'
+    if (-not (Get-ChildItem -LiteralPath $drivers -Recurse -Filter *.inf)) { Write-Host 'Não há drivers salvos nessa pasta.'; return }
+    pnputil.exe /add-driver "$drivers\*.inf" /subdirs /install
+    Write-Host "`nTerminou. Se algo não funcionar, reinicie o computador."
+}
 function Invoke-Tarefa($nome) {
     switch ($nome) {
         'raiox' { Invoke-RaioX }
+        'pendrive_drivers' { Install-Drivers $env:SYSPRO_SALVO }
         'pendrive_programas' { Install-Programas $env:SYSPRO_SALVO }
         'pendrive_salvar' { Save-Pendrive $env:SYSPRO_PENDRIVE }
         'ias' { Invoke-Ias }
@@ -862,7 +870,7 @@ $estado = @{ ocupado = $false; limpando = $false; analisado = $false; proc = $nu
 # Roda a tarefa sem janela separada e mostra a resposta na tela Resultado
 function Start-Tarefa($t) {
     $nome = ($Reparos + $Extras)[$t]
-    if ($t -in 'atualizar', 'pendrive_programas') {
+    if ($t -in 'atualizar', 'pendrive_programas', 'pendrive_drivers') {
         # instaladores podem fazer perguntas: precisam de janela própria
         Start-Process "$PSHOME\powershell.exe" -ArgumentList "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$Eu`" -Tarefa $t"
         Show-Aviso 'Abri uma janela azul. Acompanhe por lá.' | Out-Null
@@ -1356,6 +1364,7 @@ function Get-Pendrives {
 $salvoLista = New-Object Windows.Forms.ComboBox
 $salvoLista.SetBounds(28, 328, 600, 30); $salvoLista.DropDownStyle = 'DropDownList'; $pPen.Controls.Add($salvoLista)
 $bPenProgramas = New-Botao $pPen 'Instalar os programas' 28 372 295 56
+$bPenDrivers = New-Botao $pPen 'Instalar os drivers' 333 372 295 56
 
 # pastas salvas: nos pendrives e a própria pasta, quando o SYSPro é aberto direto do pendrive
 function Get-Salvos {
@@ -1372,6 +1381,7 @@ function Start-Instalar($tarefa, $pergunta) {
     $env:SYSPRO_SALVO = $pasta
     Start-Tarefa $tarefa
 }
+$bPenDrivers.Add_Click({ Start-Instalar 'pendrive_drivers' 'Instalar os drivers salvos? Use só neste mesmo computador.' })
 $bPenProgramas.Add_Click({ Start-Instalar 'pendrive_programas' 'Instalar os programas salvos? Precisa de internet e pode demorar.' })
 $pen = @{ unidades = @(); salvos = @() }
 function Update-Pendrives {
@@ -1385,7 +1395,7 @@ function Update-Pendrives {
     foreach ($p in $pen.salvos) { [void]$salvoLista.Items.Add($p) }
     if (-not $pen.salvos) { [void]$salvoLista.Items.Add('Nada salvo ainda') }
     $salvoLista.SelectedIndex = 0
-    $bPenProgramas.Enabled = [bool]$pen.salvos
+    $bPenProgramas.Enabled = [bool]$pen.salvos; $bPenDrivers.Enabled = [bool]$pen.salvos
 }
 $bPenProcurar.Add_Click({ Update-Pendrives })
 $bPenSalvar.Add_Click({
