@@ -1466,6 +1466,26 @@ function Update-Redes {
     $netLista.Items.Clear()
     foreach ($n in Get-RedesSalvas) { [void]$netLista.Items.Add($n) }
 }
+# a senha só aparece quando você pede; não vai para log, arquivo nem pendrive
+function Get-SenhaRede($nome) {
+    foreach ($l in netsh.exe wlan show profile name="$nome" key=clear) {
+        if ($l -match '^\s*(Conte.+do da Chave|Key Content)\s*:\s(.*)$') { return $Matches[2] }
+    }
+}
+$bNetSenha = New-Botao $pNet 'Ver a senha' 28 408 190 42
+$bNetCopiar = New-Botao $pNet 'Copiar a senha' 233 408 190 42
+function Get-RedeMarcada { if ($netLista.SelectedItem) { [string]$netLista.SelectedItem } else { Show-Aviso 'Clique em uma rede da lista.' | Out-Null } }
+$bNetSenha.Add_Click({
+    $n = Get-RedeMarcada; if (-not $n) { return }
+    $senha = Get-SenhaRede $n
+    Show-Aviso $(if ($senha) { "Rede: $n`nSenha: $senha" } else { "Não há senha guardada para $n." }) | Out-Null
+})
+$bNetCopiar.Add_Click({
+    $n = Get-RedeMarcada; if (-not $n) { return }
+    $senha = Get-SenhaRede $n
+    if ($senha) { [Windows.Forms.Clipboard]::SetText($senha); Show-Aviso "Senha de $n copiada." | Out-Null }
+    else { Show-Aviso "Não há senha guardada para $n." | Out-Null }
+})
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
