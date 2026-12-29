@@ -31,6 +31,10 @@ A aba IAs lista as IAs e os modelos instalados, mostra se funcionam ou deixam o 
 
 A aba Pendrive grava o SYSPro, os drivers do Windows e a lista de programas em uma pasta nova do pendrive, sem formatar nem apagar nada, e reinstala depois. Também abre a tela de restauração do Windows. Não guarda seus documentos e não é um pendrive de inicialização.
 
+## Internet
+
+A aba Internet mostra a rede atual e as redes Wi-Fi guardadas, mostra uma senha quando você pede, esquece uma rede, mede a velocidade, testa e conserta a conexão, abre a página do roteador e o ponto de acesso do Windows. A medição de velocidade troca dados de teste com os servidores públicos da Cloudflare.
+
 ## Ferramentas
 
 Raio-X do PC (nota de saúde com conselhos), verificação de segurança, relatório do PC, pastas e programas que mais ocupam, arquivos repetidos (só lista), IAs instaladas e modelos locais (com os projetos onde foram usadas, desinstalação com as pastas, que vão para a Lixeira, e aviso de lentidão), o que abre com o Windows, programas desatualizados e atualizar todos (winget), teste de internet, cópia dos drivers, limpeza do Windows e Restauração do Sistema.
