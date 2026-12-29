@@ -1486,6 +1486,15 @@ $bNetCopiar.Add_Click({
     if ($senha) { [Windows.Forms.Clipboard]::SetText($senha); Show-Aviso "Senha de $n copiada." | Out-Null }
     else { Show-Aviso "Não há senha guardada para $n." | Out-Null }
 })
+$bNetEsquecer = New-Botao $pNet 'Esquecer a rede' 438 408 190 42
+$bNetEsquecer.Add_Click({
+    $n = Get-RedeMarcada; if (-not $n) { return }
+    $aviso = "Esquecer a rede $n`?`nPara entrar nela de novo, será preciso digitar a senha."
+    if ($n -eq $net.rede) { $aviso = "ATENÇÃO: você está usando esta rede agora e vai ficar sem internet.`n`n$aviso" }
+    if ([Windows.Forms.MessageBox]::Show($aviso, 'SYSPro', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+    netsh.exe wlan delete profile name="$n" | Out-Null
+    Update-Internet
+})
 $janela.Add_FormClosed({ if ($estado.disco -and -not $estado.dProc.HasExited) { $estado.dProc.Kill() } })
 $janela.Add_FormClosing({
     if ($estado.limpando) { $_.Cancel = $true; Show-Aviso 'Estou limpando. Espere terminar ou clique em Parar limpeza.' | Out-Null }
