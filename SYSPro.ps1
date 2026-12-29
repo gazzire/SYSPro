@@ -257,6 +257,23 @@ function Test-Comando($caminho) {
     } finally { Remove-Item -LiteralPath $vazio, $saida, $erro -Force -ErrorAction SilentlyContinue }
 }
 
+# quanto um modelo pesa neste computador (estimativa pelo tamanho; não carrega o modelo)
+function Get-NotaModelo($tam, $ramTotal, $ramLivre, $vram) {
+    $precisa = [long]($tam * 1.2 + 0.5GB)
+    $bom = $false
+    if ($precisa -gt $ramTotal * 0.7) { $nota = 'NÃO USE: pesado demais, vai travar o PC' }
+    elseif ($vram -ge $precisa) { $nota = 'roda rápido na placa de vídeo'; $bom = $true }
+    elseif ($precisa -le 3GB) { $nota = 'roda, e deixa o PC só um pouco lento'; $bom = $true }
+    else { $nota = 'roda, mas DEIXA O PC LENTO' }
+    if ($precisa -gt $ramLivre) { $nota += ' (agora falta memória: feche programas antes)'; $bom = $false }
+    [pscustomobject]@{ Precisa = $precisa; Nota = $nota; Bom = $bom }
+}
+
+function Get-Vram {
+    if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return [long]0 }
+    $mb = @(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)[0]
+    if ($mb -match '^\s*\d+') { [long]$mb * 1MB } else { [long]0 }
+}
 # só consulta: procura programas, comandos, extensões e modelos de IA (não abre nem muda nada)
 function Invoke-Ias {
     $nomes = 'Claude|ChatGPT|Codex|Copilot|Gemini|Ollama|LM Studio|Cursor|Windsurf|Antigravity|Perplexity|DeepSeek|GPT4All|AnythingLLM|Jan$|Msty|Stable Diffusion|ComfyUI|Firefly|Whisper|NotebookLM|Grok'
@@ -319,13 +336,8 @@ function Invoke-Ias {
     $achou = 0; $total = [long]0
     # conta da memória: tamanho do modelo + folga. Não carrego o modelo, é uma estimativa
     function Write-Modelo($nome, $tam, $onde) {
-        $precisa = [long]($tam * 1.2 + 0.5GB)
-        $bom = $false
-        if ($precisa -gt $ramTotal * 0.7) { $nota = 'NÃO USE: pesado demais, vai travar o PC' }
-        elseif ($vram -ge $precisa) { $nota = 'roda rápido na placa de vídeo'; $bom = $true }
-        elseif ($precisa -le 3GB) { $nota = 'roda, e deixa o PC só um pouco lento'; $bom = $true }
-        else { $nota = 'roda, mas DEIXA O PC LENTO' }
-        if ($precisa -gt $ramLivre) { $nota += ' (agora falta memória: feche programas antes)'; $bom = $false }
+        $r = Get-NotaModelo $tam $ramTotal $ramLivre $vram
+        $precisa = $r.Precisa; $nota = $r.Nota; $bom = $r.Bom
         Write-Item $bom ("{0}  {1} no disco, usa uns {2} de memória: {3}  ({4})" -f $nome, (Format-Tamanho $tam), (Format-Tamanho $precisa), $nota, $onde)
     }
     $base = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$env:USERPROFILE\.ollama\models" }
@@ -791,8 +803,25 @@ function Show-Desinstalar {
 # ---- aba IAs: a lista é montada por trás, para a janela não travar
 function Get-ListaIas {
     $lista = @(Get-IaItens)
+    $so = Get-CimInstance Win32_OperatingSystem
+    $ramTotal = [long]$so.TotalVisibleMemorySize * 1KB; $ramLivre = [long]$so.FreePhysicalMemory * 1KB; $vram = Get-Vram
     foreach ($i in $lista) {
         $i | Add-Member Oque (Get-Resumo $i) -Force
+        $situacao = 'instalada'; $atencao = $false
+        if ($i.Modelo) {
+            $r = Get-NotaModelo $i.Bytes $ramTotal $ramLivre $vram
+            $situacao = $r.Nota; $atencao = -not $r.Bom
+        } else {
+            $comando = @{ 'claude-code' = 'claude'; codex = 'codex'; gemini = 'gemini'; opencode = 'opencode' }[$i.Id]
+            $exe = if ($comando) { Get-Command $comando -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if ($exe) { if (Test-Comando $exe.Source) { $situacao = 'funciona' } else { $situacao = 'não respondeu'; $atencao = $true } }
+            if ($i.Proc -and $i.Id -ne 'claude-code') {
+                $uso = [long](Get-Process | Where-Object ProcessName -match $i.Proc | Measure-Object WorkingSet64 -Sum).Sum
+                if ($uso) { $situacao += ", aberta usando $(Format-Tamanho $uso)"; if ($uso -ge 1.5GB) { $atencao = $true } }
+            }
+        }
+        $i | Add-Member Situacao $situacao -Force
+        $i | Add-Member Atencao $atencao -Force
     }
     $lista
 }
@@ -1212,7 +1241,7 @@ $iaStatus.TextAlign = 'MiddleLeft'
 $iaLista = New-Object Windows.Forms.ListView
 $iaLista.SetBounds(28, 124, 600, 388); $iaLista.View = 'Details'; $iaLista.FullRowSelect = $true; $iaLista.ShowItemToolTips = $true
 $iaLista.Font = New-Object Drawing.Font('Segoe UI', 9.5)
-foreach ($c in 'IA', 'O que é', 'Tamanho') { [void]$iaLista.Columns.Add($c, 100) }
+foreach ($c in 'IA', 'Situação', 'Tamanho') { [void]$iaLista.Columns.Add($c, 100) }
 $pIas.Controls.Add($iaLista)
 $bIaAtualizar = New-Botao $pIas 'Atualizar lista' 228 524 190 40
 $bIaRelatorio = New-Botao $pIas 'Relatório completo' 438 524 190 40
@@ -1228,9 +1257,10 @@ Set-ColunasIas
 
 function Add-LinhaIa($i) {
     $linha = New-Object Windows.Forms.ListViewItem([string]$i.Nome)
-    [void]$linha.SubItems.Add([string]$i.Oque)
+    [void]$linha.SubItems.Add([string]$i.Situacao)
     [void]$linha.SubItems.Add((Format-Tamanho $i.Bytes))
-    $linha.Tag = $i
+    $linha.Tag = $i; $linha.ToolTipText = "$($i.Nome)`n$($i.Situacao)`n$($i.Oque)"
+    if ($i.Atencao) { $linha.ForeColor = New-Cor '#B45309' }
     [void]$iaLista.Items.Add($linha)
 }
 
