@@ -23,6 +23,10 @@ Primeiro analise, marque o que quiser e limpe: temporários, sobras do Windows U
 
 Diagnóstico completo, reparo completo (ponto de restauração, CHKDSK, DISM, SFC), saúde do disco, erros recentes, aparelhos com problema, internet, Windows Update, fila da impressora, som, Microsoft Store, ícones, relógio, busca rápida do Defender, teste de memória, versões antigas do Windows, hibernação e relatório da bateria.
 
+## IAs
+
+A aba IAs lista as IAs e os modelos instalados, mostra se funcionam ou deixam o computador lento e quais projetos usam ou citam cada um, e desinstala o que você marcar.
+
 ## Ferramentas
 
 Raio-X do PC (nota de saúde com conselhos), verificação de segurança, relatório do PC, pastas e programas que mais ocupam, arquivos repetidos (só lista), IAs instaladas e modelos locais (com os projetos onde foram usadas, desinstalação com as pastas, que vão para a Lixeira, e aviso de lentidão), o que abre com o Windows, programas desatualizados e atualizar todos (winget), teste de internet, cópia dos drivers, limpeza do Windows e Restauração do Sistema.
