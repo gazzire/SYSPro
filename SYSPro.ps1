@@ -603,17 +603,17 @@ function Show-Aviso($texto, $botoes = 'OK') {
 }
 # ---------------- desinstalar IAs: nada vem marcado e tudo pede confirmação ----------------
 $IaCatalogo = @(
-    @{ id = 'claude-code'; nome = 'Claude Code'; npm = '@anthropic-ai/claude-code' }
-    @{ id = 'codex'; nome = 'Codex'; npm = '@openai/codex' }
-    @{ id = 'gemini'; nome = 'Gemini CLI'; npm = '@google/gemini-cli' }
-    @{ id = 'opencode'; nome = 'OpenCode'; npm = 'opencode-ai' }
-    @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot' }
-    @{ id = 'continue'; nome = 'Continue (no VS Code)'; ext = 'continue.continue' }
-    @{ id = 'cline'; nome = 'Cline (no VS Code)'; ext = 'saoudrizwan.claude-dev' }
-    @{ id = 'ollama'; nome = 'Ollama'; programa = '^Ollama' }
-    @{ id = 'antigravity'; nome = 'Antigravity'; programa = '^Antigravity' }
-    @{ id = 'lmstudio'; nome = 'LM Studio'; programa = '^LM Studio' }
-    @{ id = 'claude-app'; nome = 'Claude (aplicativo)'; appx = 'Claude' }
+    @{ id = 'claude-code'; nome = 'Claude Code'; npm = '@anthropic-ai/claude-code'; proc = '^claude$'; pastas = 'H\.claude', 'H\.claude.json' }
+    @{ id = 'codex'; nome = 'Codex'; npm = '@openai/codex'; proc = '^codex'; pastas = 'H\.codex' }
+    @{ id = 'gemini'; nome = 'Gemini CLI'; npm = '@google/gemini-cli'; pastas = 'H\.gemini'; soComPrograma = $true }
+    @{ id = 'opencode'; nome = 'OpenCode'; npm = 'opencode-ai'; proc = '^opencode'; pastas = 'H\.opencode', 'H\.config\opencode', 'H\.local\share\opencode' }
+    @{ id = 'copilot'; nome = 'GitHub Copilot (comando)'; npm = '@github/copilot'; pastas = 'H\.copilot'; soComPrograma = True }
+    @{ id = 'continue'; nome = 'Continue (no VS Code)'; ext = 'continue.continue'; proc = '^Code$'; pastas = 'H\.continue', 'A\Code\User\globalStorage\continue.continue' }
+    @{ id = 'cline'; nome = 'Cline (no VS Code)'; ext = 'saoudrizwan.claude-dev'; proc = '^Code$'; pastas = 'H\.cline', 'A\Code\User\globalStorage\saoudrizwan.claude-dev' }
+    @{ id = 'ollama'; nome = 'Ollama'; programa = '^Ollama'; proc = '^ollama'; pastas = 'H\.ollama', 'L\Ollama' }
+    @{ id = 'antigravity'; nome = 'Antigravity'; programa = '^Antigravity'; proc = '^Antigravity'; pastas = 'H\.antigravity', 'A\Antigravity' }
+    @{ id = 'lmstudio'; nome = 'LM Studio'; programa = '^LM Studio'; proc = '^LM Studio'; pastas = 'H\.lmstudio', 'A\LM Studio' }
+    @{ id = 'claude-app'; nome = 'Claude (aplicativo)'; appx = 'Claude'; proc = '^claude$'; pastas = 'A\Claude' }
 )
 
 # programa instalado do jeito tradicional: usa o desinstalador dele
@@ -621,6 +621,28 @@ function Get-Programa($padrao) {
     $chaves = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     Get-ItemProperty $chaves -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match $padrao -and $_.UninstallString } | Select-Object -First 1
 }
+# só aceita pastas de dentro do usuário; nunca a própria pasta do usuário ou do AppData
+function Test-PastaSegura($caminho) {
+    $c = [IO.Path]::GetFullPath($caminho).TrimEnd('\')
+    $raizes = @($env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA) | ForEach-Object { $_.TrimEnd('\') }
+    $proibidas = $raizes + @('AppData', 'Desktop', 'Documents', 'Downloads', 'Pictures' | ForEach-Object { Join-Path $env:USERPROFILE $_ })
+    if ($proibidas -contains $c) { return $false }
+    if (-not ($raizes | Where-Object { $c.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) })) { return $false }
+    $item = Get-Item -LiteralPath $c -Force -ErrorAction SilentlyContinue
+    [bool]($item -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))
+}
+
+function Move-ParaLixeira($caminho) {
+    if (-not (Test-PastaSegura $caminho)) { return $false }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    try {
+        if (Test-Path -LiteralPath $caminho -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($caminho, 'AllDialogs', 'SendToRecycleBin') }
+        else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($caminho, 'AllDialogs', 'SendToRecycleBin') }
+    } catch { return $false }
+    -not (Test-Path -LiteralPath $caminho)
+}
+
+function Test-Aberta($i) { [bool]($i.Proc -and (Get-Process | Where-Object ProcessName -match $i.Proc)) }
 function Get-IaItens {
     foreach ($ia in $IaCatalogo) {
         $item = [pscustomobject]@{ Id = $ia.id; Nome = $ia.nome; Npm = $null; Ext = $null; Modelo = $null; Programa = $null; Appx = $null; Proc = $ia.proc; Pastas = @(); Bytes = [long]0; Projetos = @() }
@@ -637,7 +659,16 @@ function Get-IaItens {
             }
         }
         if ($ia.appx -and (Get-AppxPackage -Name $ia.appx)) { $item.Appx = $ia.appx }
-        if ($item.Npm -or $item.Ext -or $item.Programa -or $item.Appx -or $item.Pastas.Count) { $item }
+        $instalada = $item.Npm -or $item.Ext -or $item.Programa -or $item.Appx
+        if ($instalada -or -not $ia.soComPrograma) {
+            $item.Pastas = @(foreach ($p in $ia.pastas) {
+                $raiz = switch ($p.Substring(0, 1)) { 'H' { $env:USERPROFILE } 'A' { $env:APPDATA } 'L' { $env:LOCALAPPDATA } }
+                $real = $raiz + $p.Substring(1)
+                if (Test-Path -LiteralPath $real) { $real }
+            })
+            foreach ($p in $item.Pastas) { $item.Bytes += if (Test-Path -LiteralPath $p -PathType Container) { Get-Soma $p } else { (Get-Item -LiteralPath $p -Force).Length } }
+        }
+        if ($instalada -or $item.Pastas.Count) { $item }
     }
     $base = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$env:USERPROFILE\.ollama\models" }
     foreach ($m in Get-ChildItem "$base\manifests" -Recurse -File -ErrorAction SilentlyContinue) {
@@ -664,10 +695,12 @@ function Get-Resumo($i) {
     if ($i.Ext) { $partes += 'extensão do VS Code' }
     if ($i.Programa) { $partes += 'programa (abre o desinstalador dele)' }
     if ($i.Appx) { $partes += 'aplicativo (abre a tela de Apps do Windows)' }
+    if ($i.Pastas.Count) { $partes += "$($i.Pastas.Count) pasta(s) de dados" }
     $partes -join ' + '
 }
 
 function Remove-Ia($i) {
+    if (Test-Aberta $i) { return "$($i.Nome): não removi nada porque está aberto. Feche e tente de novo." }
     if ($i.Modelo -and (Invoke-Espera "ollama rm $($i.Modelo)") -ne 0) { return "$($i.Nome): não removi. Abra o Ollama e tente de novo." }
     if ($i.Npm) {
         [void](Invoke-Espera "npm uninstall -g $($i.Npm)")
@@ -687,6 +720,8 @@ function Remove-Ia($i) {
         Show-Aviso "Na tela que abriu, desinstale '$($i.Appx)'. Depois clique em OK aqui." | Out-Null
         if (Get-AppxPackage -Name $i.Appx) { return "$($i.Nome): o aplicativo continua instalado." }
     }
+    $ficou = @(foreach ($p in $i.Pastas) { if ((Test-Path -LiteralPath $p) -and -not (Move-ParaLixeira $p)) { $p } })
+    if ($ficou) { return "$($i.Nome): removido, mas não consegui mover: $($ficou -join ', ')" }
     "$($i.Nome): removido."
 }
 
@@ -696,7 +731,7 @@ function New-JanelaIas {
     $f.ClientSize = New-Object Drawing.Size(1100, 640); $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.BackColor = $cFundo
     $aviso = New-Object Windows.Forms.Label
     $aviso.Dock = 'Top'; $aviso.Height = 90; $aviso.Padding = New-Object Windows.Forms.Padding(16)
-    $aviso.Text = 'Marque o que quer tirar do computador. Nada vem marcado. Antes de remover, eu mostro tudo e pergunto.'
+    $aviso.Text = 'Marque o que quer tirar do computador. Nada vem marcado. Antes de remover, eu mostro tudo e pergunto. As pastas guardam conversas, memórias e ajustes: vão para a Lixeira (o espaço só libera quando você esvaziar).'
     $lv = New-Object Windows.Forms.ListView
     $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.CheckBoxes = $true; $lv.FullRowSelect = $true; $lv.ShowItemToolTips = $true
     foreach ($c in @('IA', 260), @('O que será removido', 640), @('Tamanho', 120)) { [void]$lv.Columns.Add($c[0], [int]$c[1]) }
@@ -726,7 +761,12 @@ function New-JanelaIas {
     $f
 }
 
-function Get-Detalhe($i) { "$($i.Nome): $(Get-Resumo $i)" }
+function Get-Detalhe($i) {
+    $t = "$($i.Nome): $(Get-Resumo $i)"
+    if ($i.Id -eq 'claude-code') { $t += "`n   Atenção: a pasta .claude também guarda as conversas de código do app Claude." }
+    foreach ($p in $i.Pastas) { $t += "`n   $p" }
+    $t
+}
 
 function Update-ListaIas($lv) {
     $lv.Items.Clear()
