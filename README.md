@@ -25,6 +25,10 @@ Analyze first, tick what you want, then clean: temporary files, Windows Update l
 
 Full diagnosis, full repair (restore point, CHKDSK, DISM, SFC), disk health, recent errors, devices with problems, network reset, Windows Update reset, print queue, audio, Microsoft Store, icons, clock, Defender quick scan, memory test, old component cleanup, hibernation and battery report.
 
+## AIs
+
+The AIs tab lists the installed AI tools and local models, shows whether they work or slow the computer down and which projects use or mention them, and uninstalls the ones you tick.
+
 ## Tools
 
 PC X-ray (health score with advice), security check, PC report, biggest folders and programs, duplicate files (list only), installed AI apps and local models (with a slowdown warning and the projects that used them), uninstalling AI tools with their data folders (moved to the Recycle Bin), startup apps, outdated programs and update all (winget), internet test, driver backup, Windows cleanup and System Restore.
