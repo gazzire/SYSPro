@@ -1,4 +1,4 @@
-![SYSPro](capa-syspro-animado.gif)
+![SYSPro](capa-syspro-grande.gif)
 
 # SYSPro
 
