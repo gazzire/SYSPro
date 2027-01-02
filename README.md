@@ -1,3 +1,5 @@
+![SYSPro](capa-syspro-animado.gif)
+
 # SYSPro
 
 [![Ler em Português](https://img.shields.io/badge/Ler%20em-Portugu%C3%AAs-green)](README.pt-BR.md)
